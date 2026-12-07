@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/room-plugin-thread-activity"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/room-plugin-project-palette"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/room-plugin-project-autosort"
+    schedule:
+      interval: weekly

@@ -1,0 +1,27 @@
+name: Feature or new plugin request
+description: Suggest an improvement to an existing plugin or a new Cloudroom plugin idea
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: target
+    attributes:
+      label: Area
+      options:
+        - Subagents & Loops (thread-activity)
+        - Project Palette (project-palette)
+        - Project Autosort (project-autosort)
+        - New plugin idea
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow friction you hit in Cloudroom today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should it look or behave in the UI / CLI?

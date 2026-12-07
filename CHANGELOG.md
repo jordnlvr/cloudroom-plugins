@@ -1,0 +1,20 @@
+# Changelog
+
+Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
+
+## `thread-activity/v0.3.1` — 2026-12-07
+- **Subagents & Loops:** Right-sidebar activity dock and thread header live indicator.
+- **Active Now vs. Recent History:** Full interactive cards for live/waiting work, expandable rows for history (top 3 expanded by default, configurable `0–10` via `expandedHistoryCount`).
+- Vivid amber Needs Input and sky Running indicators, solid stop button icon, inline subagent message/steer box, native LLM provider icons, and opt-in External Workers feed (`off` by default, generic JSON status folder, or preset).
+
+## `project-palette/v0.3.0` — 2026-12-07
+- **Project Palette:** Right-click project color coding synced via server KV across desktop and remote clients.
+- 24 color-wheel hues plus Custom Hex (`#rrggbb`) with automatic WCAG >= 4.5:1 Light/Dark text contrast derivation.
+- Default `currentColor` neutral dot keeps every project title aligned cleanly across all themes.
+- Configurable dot, title tint, thread laptop/cloud icon tint, subtle project spacing/hairlines, and thread-header project dot.
+
+## `project-autosort/v0.2.0` — 2026-12-07
+- **Project Autosort:** Automatic `sidebar.sectionOrder` sorting by live thread activity.
+- Promote-fast / demote-slow 90s cooldown hysteresis seeded when a running project finishes.
+- Automatic yield/pause (`manual-reorder`) when deliberate manual drags are detected, including mid-write 409 conflicts.
+- Right-click **Pin to top (Autosort)** action and 1-click sidebar footer control popover (`Sort now`, `Pause / Resume`, `Unpin`).

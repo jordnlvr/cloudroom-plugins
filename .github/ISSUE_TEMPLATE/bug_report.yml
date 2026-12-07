@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a bug in one of the Cloudroom plugins
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin
+      options:
+        - Subagents & Loops (thread-activity)
+        - Project Palette (project-palette)
+        - Project Autosort (project-autosort)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Plugin & Cloudroom version
+      placeholder: "e.g. thread-activity 0.3.1 on Cloudroom 187.0 (Windows / macOS)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Plugin logs (optional)
+      description: Output from `room-cli plugin logs <plugin-id>` (remove any personal paths or secrets).
+      render: text

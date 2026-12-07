@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "[pre-push] Checking TypeScript and tests across all plugins..."
+for dir in room-plugin-thread-activity room-plugin-project-palette room-plugin-project-autosort; do
+  echo "  -> $dir"
+  (
+    cd "$dir"
+    npx --no-install tsc --noEmit
+    if [ -f server.test.ts ]; then
+      node --experimental-strip-types --test lib/*.test.ts server.test.ts
+    else
+      node --experimental-strip-types --test lib/*.test.ts
+    fi
+  )
+done
+echo "[pre-push] All plugins passed."

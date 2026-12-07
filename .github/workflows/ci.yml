@@ -7,7 +7,38 @@ on:
     branches: [main]
 
 jobs:
+  manifest-lint:
+    name: Store & manifest lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate .cloudroom/plugins.json and PLUGIN_OVERVIEW.md rules
+        run: |
+          node -e '
+            const fs = require("fs"), path = require("path");
+            const col = JSON.parse(fs.readFileSync(".cloudroom/plugins.json", "utf8"));
+            if (col.schemaVersion !== 1 || !Array.isArray(col.plugins) || col.plugins.length === 0) {
+              throw new Error("Invalid .cloudroom/plugins.json");
+            }
+            for (const entry of col.plugins) {
+              const dir = entry.source;
+              const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+              if (!pkg.license) throw new Error(`${dir}: missing license in package.json`);
+              if (!fs.existsSync(path.join(dir, "LICENSE"))) throw new Error(`${dir}: missing LICENSE file`);
+              if (!pkg.bbMarketplace?.category) throw new Error(`${dir}: missing bbMarketplace.category`);
+              if (!pkg.room?.description || pkg.room.description.length > 160) throw new Error(`${dir}: room.description missing or too long`);
+              const ov = fs.readFileSync(path.join(dir, "PLUGIN_OVERVIEW.md"), "utf8").replace(/\r\n/g, "\n");
+              if (ov.length < 300 || ov.length > 4000) throw new Error(`${dir}: PLUGIN_OVERVIEW.md length out of bounds (${ov.length})`);
+              if (ov.trimStart().startsWith("# ")) throw new Error(`${dir}: PLUGIN_OVERVIEW.md must not start with # H1`);
+              console.log(`OK ${entry.name} (${pkg.name}@${pkg.version}, overview=${ov.length} chars, category=${pkg.bbMarketplace.category})`);
+            }
+          '
+
   verify:
+    name: Verify ${{ matrix.plugin }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
