@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  extractCrewHeadline, extractCrewSummary, formatCrewStatus, formatDuration, formatModel, formatProvider, formatRelativeTime,
+  formatThreadStatus, formatTrigger, isActiveCrewRun, isCompletedOneShot, isScheduledSoon, loopScope,
+  mapCrewProviderToCloudroomId, redactIds, type ThreadStatus,
+} from "./format.ts";
+
+test("formats known providers and normalizes other provider and model names", () => {
+  const cases = [
+    ["acp-antigravity", "Antigravity"], ["claude-code", "Claude Code"],
+    ["codex", "Codex"], ["pi", "Pi"], ["acp-test-provider", "Test Provider"],
+  ];
+  for (const [id, label] of cases) assert.equal(formatProvider(id), label);
+  const models = {
+    "openai/gpt-6.2-sol": "GPT-6.2 Sol",
+    "gpt-4o-mini": "GPT-4o Mini",
+    "claude-opus-5-5": "Opus 5.5",
+    "claude-sonnet-5-5": "Sonnet 5.5",
+    "claude-fable-5-2": "Fable 5.2",
+    "anthropic/claude-sonnet-4-5-20250929": "Sonnet 4.5",
+    "gemini-4-neon": "Gemini 4 Neon",
+  };
+  for (const [model, label] of Object.entries(models)) assert.equal(formatModel(model), label);
+});
+
+test("maps Crew providers to Cloudroom icon IDs and normalizes an unknown provider", () => {
+  const providers = {
+    " OpenAI ": "codex", anthropic: "claude-code", google: "acp-antigravity", XAI: "acp-grok",
+    " Other-Provider ": "other-provider",
+  };
+  for (const [provider, id] of Object.entries(providers)) assert.equal(mapCrewProviderToCloudroomId(provider), id);
+});
+
+test("formats Crew state, completed outcome, and duration without inventing missing times", () => {
+  for (const state of ["running", "queued", "done", "failed", "stopped", "canceled", "lost"]) {
+    assert.equal(formatCrewStatus(state), state[0].toUpperCase() + state.slice(1));
+    assert.equal(isActiveCrewRun({ state }), ["running", "queued"].includes(state));
+  }
+  assert.equal(formatCrewStatus("done", "partial"), "Partial");
+  assert.equal(formatCrewStatus("done", "blocked"), "Blocked");
+  assert.equal(formatCrewStatus("running", "partial"), "Running");
+  assert.equal(formatCrewStatus("succeeded"), "Done");
+  for (const state of ["starting", "stopping"]) assert.equal(isActiveCrewRun({ state }), true);
+  assert.equal(formatDuration((14 * 60 + 20) * 1_000), "14m 20s");
+  assert.equal(formatDuration(42_999), "42s");
+  assert.equal(formatDuration(3_661_000), "1h 1m 1s");
+  assert.equal(formatDuration(0), "0s");
+  assert.equal(formatDuration(null), null);
+  assert.equal(formatDuration(-1), null);
+});
+
+test("extracts an explicit headline from the task while discarding role and directory boilerplate", () => {
+  const task = ["You are **Rex**, a reviewer.", "## Crew assignment for Rex", "### Target Directory",
+    "`C:/work`", "# Task: **Review** `thr_child` in v0.3.0. Verify the diff."].join("\n");
+  const headline = extractCrewHeadline(task, "Rex");
+  assert.equal(headline, "Review [reference] in v0.3.0.");
+  assert.equal(extractCrewSummary(task, headline), "Verify the diff.");
+  assert.equal(extractCrewHeadline("# Task\n## **Ship** the [new UI](https://example.com).", "Rex"), "Ship the new UI.");
+  assert.equal(extractCrewHeadline("Use #42 in the C# example", "Rex"), "Use #42 in the C# example");
+  assert.equal(extractCrewHeadline(null, "Rex"), "Rex");
+  assert.equal(extractCrewHeadline("You are **Rex**.\nTarget Directory: C:/work", "Rex"), "Rex");
+});
+
+test("caps headlines and redacted summaries and omits duplicate details", () => {
+  const title = "Review " + "x".repeat(100);
+  const detail = "Compare 20261207-110000-builder, 2bcfee16-baa1-4aa1-aaa0-bbbaacccdddd, and 123456789. " + "x".repeat(200);
+  const task = [title, "**" + detail + "**"].join("\n");
+  const headline = extractCrewHeadline(task, "Rex");
+  const summary = extractCrewSummary(task, headline);
+  assert.equal(headline, title.slice(0, 90));
+  assert.ok(summary);
+  assert.ok(summary.startsWith("Compare [reference], [reference], and [reference]. "));
+  assert.equal(summary.length, 160);
+  assert.equal(extractCrewSummary("# Fix the panel\n**Fix the panel.**", "Fix the panel"), null);
+  assert.equal(extractCrewSummary(undefined, "Fix the panel"), null);
+});
+
+test("formats thread statuses and gives pending input precedence", () => {
+  const cases: Record<ThreadStatus, string> = {
+    active: "Running", starting: "Starting", stopping: "Stopping",
+    idle: "Idle", error: "Failed", pending: "Queued",
+  };
+  for (const status of Object.keys(cases) as ThreadStatus[]) {
+    assert.equal(formatThreadStatus(status), cases[status]);
+    assert.equal(formatThreadStatus(status, true), "Needs input");
+  }
+});
+
+test("formats past, future, and recent timestamps and preserves missing times", () => {
+  const now = Date.parse("2026-12-07T17:45:00Z");
+  assert.equal(formatRelativeTime(now - 9_999, now), "just now");
+  assert.equal(formatRelativeTime(now - 4 * 60_000, now), "4m ago");
+  assert.equal(formatRelativeTime(new Date(now + 12 * 60_000).toISOString(), now), "in 12m");
+  assert.equal(formatRelativeTime(now - 2 * 3_600_000, now), "2h ago");
+  assert.equal(formatRelativeTime("invalid", now), null);
+  assert.equal(formatRelativeTime(null, now), null);
+});
+
+test("matches all three thread references independently", () => {
+  const threadId = "thr_current";
+  const base = { execution: { targetThreadId: "thr_other" }, createdByThreadId: null, lastRunThreadId: null };
+  assert.equal(loopScope(base, threadId), "project");
+  assert.equal(loopScope({}, threadId), "project");
+  assert.equal(loopScope({ ...base, execution: { targetThreadId: threadId } }, threadId), "thread");
+  assert.equal(loopScope({ ...base, createdByThreadId: threadId }, threadId), "thread");
+  assert.equal(loopScope({ ...base, lastRunThreadId: threadId }, threadId), "thread");
+});
+
+test("classifies a one-shot as completed only after a run and when disabled", () => {
+  const wake = { trigger: { triggerType: "once" }, enabled: false, runCount: 1 };
+  assert.equal(isCompletedOneShot(wake), true);
+  assert.equal(isCompletedOneShot({ ...wake, enabled: true }), false);
+  assert.equal(isCompletedOneShot({ ...wake, runCount: 0 }), false);
+  assert.equal(isCompletedOneShot({ ...wake, trigger: { triggerType: "schedule" } }), false);
+  assert.equal(isCompletedOneShot({ ...wake, trigger: null }), false);
+});
+
+test("checks the fallback polling boundary and rejects disabled or unscheduled loops", () => {
+  const now = Date.parse("2026-12-07T17:45:00Z");
+  const nextRunAt = now + 300_000;
+  assert.equal(isScheduledSoon({ enabled: true, nextRunAt }, now), true);
+  assert.equal(isScheduledSoon({ enabled: true, nextRunAt: nextRunAt + 1 }, now), false);
+  assert.equal(isScheduledSoon({ enabled: false, nextRunAt }, now), false);
+  assert.equal(isScheduledSoon({ enabled: true, nextRunAt: null }, now), false);
+});
+
+test("labels triggers and hides opaque references appearing in human-facing fields", () => {
+  assert.equal(formatTrigger({ triggerType: "schedule", cron: "0 7-21/2 * * *" }), "Schedule · 0 7-21/2 * * *");
+  assert.equal(formatTrigger({ triggerType: "interval", intervalSeconds: 120 }), "Every 2m");
+  assert.equal(formatTrigger({ triggerType: "once" }), "One-shot wake");
+  assert.equal(formatTrigger({ triggerType: "webhook" }), "Webhook");
+  assert.equal(redactIds("Thread thr_child followed auto_loop in proj_local."),
+    "Thread [reference] followed [reference] in [reference].");
+});

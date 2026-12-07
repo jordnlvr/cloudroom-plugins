@@ -1,0 +1,35 @@
+{
+  "name": "room-plugin-project-autosort",
+  "version": "0.2.0",
+  "license": "MIT",
+  "type": "module",
+  "bbMarketplace": {
+    "category": "thread-management"
+  },
+  "engines": {
+    "room": ">=187.0",
+    "roomPluginSdk": ">=0.6.58"
+  },
+  "room": {
+    "name": "Project Autosort",
+    "description": "Automatically orders visible sidebar projects by running and recently active threads.",
+    "branding": {
+      "icon": "Sort"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@cloudroom-dev/plugin-sdk": "0.6.58",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "better-sqlite3": "^12.0.0",
+    "cron-parser": "^5.5.0",
+    "hono": "^4.11.9",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.bak-*
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Local personal workspace notes (never published)
+HANDOFF.md
+docs/

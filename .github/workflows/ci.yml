@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        plugin:
+          - room-plugin-thread-activity
+          - room-plugin-project-palette
+          - room-plugin-project-autosort
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.plugin }}/package-lock.json
+      - name: Install dependencies
+        working-directory: ${{ matrix.plugin }}
+        run: npm ci
+      - name: Type-check
+        working-directory: ${{ matrix.plugin }}
+        run: npx tsc --noEmit
+      - name: Run tests
+        working-directory: ${{ matrix.plugin }}
+        run: |
+          if [ -f server.test.ts ]; then
+            node --experimental-strip-types --test lib/*.test.ts server.test.ts
+          else
+            node --experimental-strip-types --test lib/*.test.ts
+          fi

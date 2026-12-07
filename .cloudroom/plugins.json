@@ -1,0 +1,19 @@
+{
+  "$schema": "https://www.cloudroom.dev/marketplace/schemas/plugins.schema.json",
+  "schemaVersion": 1,
+  "name": "jordnlvr-cloudroom-plugins",
+  "plugins": [
+    {
+      "name": "thread-activity",
+      "source": "./room-plugin-thread-activity"
+    },
+    {
+      "name": "project-palette",
+      "source": "./room-plugin-project-palette"
+    },
+    {
+      "name": "project-autosort",
+      "source": "./room-plugin-project-autosort"
+    }
+  ]
+}
