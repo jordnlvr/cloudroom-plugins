@@ -1,9 +1,37 @@
 {
   "name": "room-plugin-thread-activity",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
-  "bbMarketplace": { "category": "thread-content" },
   "type": "module",
+  "author": {
+    "name": "Kelly Seale",
+    "url": "https://github.com/jordnlvr"
+  },
+  "homepage": "https://github.com/jordnlvr/cloudroom-plugins/tree/main/room-plugin-thread-activity#readme",
+  "bugs": {
+    "url": "https://github.com/jordnlvr/cloudroom-plugins/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jordnlvr/cloudroom-plugins.git",
+    "directory": "room-plugin-thread-activity"
+  },
+  "keywords": [
+    "cloudroom-plugin",
+    "subagents",
+    "loops",
+    "activity",
+    "sidebar",
+    "agents",
+    "workflows"
+  ],
+  "bbMarketplace": {
+    "category": "thread-content",
+    "screenshots": [
+      "./assets/screenshot-dark.png",
+      "./assets/screenshot-light.png"
+    ]
+  },
   "engines": {
     "room": ">=187.0",
     "roomPluginSdk": ">=0.6.58"
@@ -12,7 +40,7 @@
     "name": "Subagents & Loops",
     "description": "Monitor and steer a thread's subagents, background loops, and optional external workers from the right sidebar.",
     "branding": {
-      "icon": "Workflow"
+      "icon": "./assets/icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"

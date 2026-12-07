@@ -1,10 +1,36 @@
 {
   "name": "room-plugin-project-palette",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "license": "MIT",
+  "author": {
+    "name": "Kelly Seale",
+    "url": "https://github.com/jordnlvr"
+  },
+  "homepage": "https://github.com/jordnlvr/cloudroom-plugins/tree/main/room-plugin-project-palette#readme",
+  "bugs": {
+    "url": "https://github.com/jordnlvr/cloudroom-plugins/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jordnlvr/cloudroom-plugins.git",
+    "directory": "room-plugin-project-palette"
+  },
+  "keywords": [
+    "cloudroom-plugin",
+    "project-colors",
+    "palette",
+    "sidebar",
+    "themes",
+    "organization",
+    "visual-labels"
+  ],
   "bbMarketplace": {
-    "category": "themes-and-appearance"
+    "category": "themes-and-appearance",
+    "screenshots": [
+      "./assets/screenshot-dark.png",
+      "./assets/screenshot-light.png"
+    ]
   },
   "engines": {
     "room": ">=187.0",
@@ -14,7 +40,7 @@
     "name": "Project Palette",
     "description": "Color-code Cloudroom sidebar projects with 24 hues or custom hex, synced across devices, with dot, title, and thread icon controls.",
     "branding": {
-      "icon": "Palette"
+      "icon": "./assets/icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"

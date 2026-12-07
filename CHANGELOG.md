@@ -2,6 +2,15 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.3.2` — 2026-12-07
+- Storefront polish: custom monochrome SVG icon (`./assets/icon.svg`), Dark & Light Store screenshots (`bbMarketplace.screenshots`), search `keywords`, and full package metadata (`author`, `homepage`, `bugs`, `repository`).
+
+## `project-palette/v0.3.1` — 2026-12-07
+- Storefront polish: custom monochrome SVG icon (`./assets/icon.svg`), Dark & Light Store screenshots (`bbMarketplace.screenshots`), search `keywords`, and full package metadata (`author`, `homepage`, `bugs`, `repository`).
+
+## `project-autosort/v0.2.1` — 2026-12-07
+- Storefront polish: custom monochrome SVG icon (`./assets/icon.svg`), Dark & Light Store screenshots (`bbMarketplace.screenshots`), search `keywords`, and full package metadata (`author`, `homepage`, `bugs`, `repository`).
+
 ## `thread-activity/v0.3.1` — 2026-12-07
 - **Subagents & Loops:** Right-sidebar activity dock and thread header live indicator.
 - **Active Now vs. Recent History:** Full interactive cards for live/waiting work, expandable rows for history (top 3 expanded by default, configurable `0–10` via `expandedHistoryCount`).

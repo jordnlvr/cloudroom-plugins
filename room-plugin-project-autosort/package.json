@@ -1,10 +1,36 @@
 {
   "name": "room-plugin-project-autosort",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "type": "module",
+  "author": {
+    "name": "Kelly Seale",
+    "url": "https://github.com/jordnlvr"
+  },
+  "homepage": "https://github.com/jordnlvr/cloudroom-plugins/tree/main/room-plugin-project-autosort#readme",
+  "bugs": {
+    "url": "https://github.com/jordnlvr/cloudroom-plugins/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jordnlvr/cloudroom-plugins.git",
+    "directory": "room-plugin-project-autosort"
+  },
+  "keywords": [
+    "cloudroom-plugin",
+    "autosort",
+    "sidebar",
+    "projects",
+    "activity",
+    "organization",
+    "productivity"
+  ],
   "bbMarketplace": {
-    "category": "thread-management"
+    "category": "thread-management",
+    "screenshots": [
+      "./assets/screenshot-dark.png",
+      "./assets/screenshot-light.png"
+    ]
   },
   "engines": {
     "room": ">=187.0",
@@ -14,7 +40,7 @@
     "name": "Project Autosort",
     "description": "Automatically orders visible sidebar projects by running and recently active threads.",
     "branding": {
-      "icon": "Sort"
+      "icon": "./assets/icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"

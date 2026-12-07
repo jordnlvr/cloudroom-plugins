@@ -23,6 +23,12 @@ jobs:
             if (col.schemaVersion !== 1 || !Array.isArray(col.plugins) || col.plugins.length === 0) {
               throw new Error("Invalid .cloudroom/plugins.json");
             }
+            if (fs.existsSync(".bb/plugins.json")) {
+              const bbCol = JSON.parse(fs.readFileSync(".bb/plugins.json", "utf8"));
+              if (JSON.stringify(bbCol) !== JSON.stringify(col)) {
+                throw new Error(".bb/plugins.json is out of sync with .cloudroom/plugins.json");
+              }
+            }
             for (const entry of col.plugins) {
               const dir = entry.source;
               const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
@@ -30,10 +36,18 @@ jobs:
               if (!fs.existsSync(path.join(dir, "LICENSE"))) throw new Error(`${dir}: missing LICENSE file`);
               if (!pkg.bbMarketplace?.category) throw new Error(`${dir}: missing bbMarketplace.category`);
               if (!pkg.room?.description || pkg.room.description.length > 160) throw new Error(`${dir}: room.description missing or too long`);
+              const icon = pkg.room?.branding?.icon;
+              if (typeof icon === "string" && (icon.startsWith("./") || icon.endsWith(".svg"))) {
+                if (!fs.existsSync(path.join(dir, icon))) throw new Error(`${dir}: missing branding icon ${icon}`);
+              }
+              for (const shot of pkg.bbMarketplace?.screenshots ?? []) {
+                const p = typeof shot === "string" ? shot : shot?.path;
+                if (!p || !fs.existsSync(path.join(dir, p))) throw new Error(`${dir}: missing screenshot ${p}`);
+              }
               const ov = fs.readFileSync(path.join(dir, "PLUGIN_OVERVIEW.md"), "utf8").replace(/\r\n/g, "\n");
               if (ov.length < 300 || ov.length > 4000) throw new Error(`${dir}: PLUGIN_OVERVIEW.md length out of bounds (${ov.length})`);
               if (ov.trimStart().startsWith("# ")) throw new Error(`${dir}: PLUGIN_OVERVIEW.md must not start with # H1`);
-              console.log(`OK ${entry.name} (${pkg.name}@${pkg.version}, overview=${ov.length} chars, category=${pkg.bbMarketplace.category})`);
+              console.log(`OK ${entry.name} (${pkg.name}@${pkg.version}, overview=${ov.length} chars, shots=${(pkg.bbMarketplace?.screenshots ?? []).length}, category=${pkg.bbMarketplace.category})`);
             }
           '
 
