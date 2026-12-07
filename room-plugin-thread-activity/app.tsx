@@ -133,13 +133,14 @@ function useCardAction(refresh: CardActions["refresh"]) {
   return { act, busy };
 }
 
-type StatusTone = "live" | "input" | "failed" | "partial";
+type StatusTone = "live" | "wait" | "failed" | "partial";
 
-function statusTone(status: string, live = false): StatusTone | undefined {
-  if (status === "Needs input") return "input";
-  if (["Failed", "Lost", "Timeout", "Timed out", "Blocked"].includes(status)) return "failed";
+function statusTone(status: string): StatusTone | undefined {
+  if (["Needs input", "Pending", "Queued"].includes(status)) return "wait";
+  if (["Running", "Starting", "Stopping", "Active"].includes(status)) return "live";
   if (status === "Partial") return "partial";
-  return live ? "live" : undefined;
+  if (["Failed", "Lost", "Timeout", "Timed out", "Blocked"].includes(status)) return "failed";
+  return undefined;
 }
 
 function LiveDot({ input = false }: { input?: boolean }) {
@@ -149,15 +150,15 @@ function LiveDot({ input = false }: { input?: boolean }) {
 }
 
 function Status({ label, tone }: { label: string; tone?: StatusTone }) {
-  if (!tone) return <span className="text-xs text-muted-foreground">{label}</span>;
+  if (!tone) return <span className="shrink-0 text-[11px] text-muted-foreground">{label}</span>;
   return (
     <span className={cn(
-      "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-tight",
-      tone === "live" && "border border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300",
-      (tone === "input" || tone === "partial") && "border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-400",
-      tone === "failed" && "bg-destructive/10 text-destructive",
+      "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium leading-tight",
+      tone === "live" && "border-sky-500/35 bg-sky-500/15 text-foreground",
+      (tone === "wait" || tone === "partial") && "border-amber-500/35 bg-amber-500/15 text-foreground",
+      tone === "failed" && "border-destructive/30 bg-destructive/10 text-destructive",
     )}>
-      {(tone === "live" || tone === "input") && <LiveDot input={tone === "input"} />}
+      {(tone === "live" || tone === "wait") && <LiveDot input={tone === "wait"} />}
       {label}
     </span>
   );
@@ -175,20 +176,40 @@ function FleetStrip({ fleet, all }: { fleet: Activity["fleet"]; all: boolean }) 
   if (!needsInputCount && !runningCount && !activeLoopsCount) return null;
   return (
     <div role="group" aria-label="Fleet summary" className="flex flex-wrap items-center gap-1">
-      {needsInputCount > 0 && <Status label={`${needsInputCount} Needs input`} tone="input" />}
+      {needsInputCount > 0 && <Status label={`${needsInputCount} Needs input`} tone="wait" />}
       {runningCount > 0 && <Status label={`${runningCount} Running`} tone="live" />}
-      {activeLoopsCount > 0 && <MutedPill label={`${activeLoopsCount} Loops`} />}
-      {all && activeProjectCount > 0 && <MutedPill label={`${activeProjectCount} Projects`} />}
+      {activeLoopsCount > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium leading-tight text-foreground">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+        {activeLoopsCount} {activeLoopsCount === 1 ? "Loop" : "Loops"}
+      </span>}
+      {all && activeProjectCount > 0 && <MutedPill label={`${activeProjectCount} ${activeProjectCount === 1 ? "Project" : "Projects"}`} />}
     </div>
   );
 }
 
-function CardFrame({ children, history, live, input }: {
-  children: ReactNode; history?: boolean; live?: boolean; input?: boolean;
+type Category = "subagent" | "worker" | "loop";
+
+const CATEGORY_TILE: Record<Category, string> = {
+  subagent: "border border-sky-500/30 bg-sky-500/15 text-foreground",
+  worker: "border border-violet-500/30 bg-violet-500/15 text-foreground",
+  loop: "border border-emerald-500/30 bg-emerald-500/15 text-foreground",
+};
+
+const CATEGORY_ICON: Record<Category, BuiltinIconName> = { subagent: "Bot", worker: "Workflow", loop: "Repeat" };
+
+function CardFrame({ children, history, category, input }: {
+  children: ReactNode; history?: boolean; category: Category; input?: boolean;
 }) {
-  if (history) return <div className="space-y-2 border-t border-border px-2.5 py-2.5">{children}</div>;
-  return <li className={cn("space-y-1.5 rounded-md border border-border bg-card p-2",
-    input ? "border-l-2 border-l-amber-500" : live && "border-l-2 border-l-sky-500 dark:border-l-sky-400")}>{children}</li>;
+  if (history) return <div className="space-y-2">{children}</div>;
+  return (
+    <li className={cn("flex gap-2.5 rounded-[10px] border bg-card p-3 shadow-sm",
+      input ? "border-amber-500/35" : "border-border")}>
+      <span aria-hidden="true" className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", CATEGORY_TILE[category])}>
+        <Icon name={CATEGORY_ICON[category]} className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
+    </li>
+  );
 }
 
 function ProviderBadge({ providerId, model, providers }: {
@@ -262,13 +283,13 @@ function SubagentCard({ child, rpc, refresh, providers, history, workspace, now 
   }, [sdk, child.id, child.updatedAt, history, workspace]);
 
   return (
-    <CardFrame history={history} live={isLiveSubagent(child)} input={child.hasPendingInteraction}>
+    <CardFrame history={history} category="subagent" input={child.hasPendingInteraction}>
       {!history && <div className="flex items-start gap-2">
         <button type="button" onClick={openSplit} title={`Open ${label} in a split pane`}
-          className="min-w-0 flex-1 rounded-sm text-left text-sm font-semibold break-words hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+          className="min-w-0 flex-1 rounded-sm text-left text-[13px] font-semibold leading-snug break-words hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
           {title}
         </button>
-        <Status label={status} tone={statusTone(status, isLiveSubagent(child))} />
+        <Status label={status} tone={statusTone(status)} />
       </div>}
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <ProviderBadge providerId={child.providerId} model={child.model} providers={providers} />
@@ -336,10 +357,10 @@ function WorkerCard({ run, providers, history, now, openArtifact }: CardMetadata
   const { reportPath, diffPath } = run;
 
   return (
-    <CardFrame history={history} live={active}>
+    <CardFrame history={history} category="worker">
       {!history && <div className="flex items-start justify-between gap-2">
-        <h4 className="min-w-0 break-words text-sm font-semibold">{run.title}</h4>
-        <Status label={status} tone={statusTone(status, active)} />
+        <h4 className="min-w-0 break-words text-[13px] font-semibold leading-snug">{run.title}</h4>
+        <Status label={status} tone={statusTone(status)} />
       </div>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
         {run.name && <span>{redactIds(run.name)}</span>}
@@ -382,13 +403,12 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
   const { mode, providerId, model } = loop.execution;
   const input = { projectId: loop.projectId, automationId: loop.id };
   const lastRun = loop.lastRunThreadId === threadId ? null : loop.lastRunThreadId;
-  const live = isActiveLoop(loop);
 
   return (
-    <CardFrame history={history} live={live}>
+    <CardFrame history={history} category="loop">
       {!history && <div className="flex items-start justify-between gap-2">
-        <h4 className="min-w-0 break-words text-sm font-semibold">{redactIds(loop.name)}</h4>
-        <Status label={status} tone={statusTone(status, live)} />
+        <h4 className="min-w-0 break-words text-[13px] font-semibold leading-snug">{redactIds(loop.name)}</h4>
+        <Status label={status} tone={statusTone(status)} />
       </div>}
       <div className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
         <Icon name="Clock" className="mt-0.5 size-3.5 shrink-0" />
@@ -436,15 +456,43 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
   );
 }
 
-function Segment({ children, pressed, onClick, truncate }: {
-  children: ReactNode; pressed: boolean; onClick: () => void; truncate?: boolean;
+const FILTER_ACTIVE = {
+  // text-foreground follows Cloudroom's active theme regardless of OS prefers-color-scheme, avoiding mixed-theme contrast drops.
+  all: "border-primary/35 bg-primary/15 text-foreground",
+  subagents: "border-sky-500/35 bg-sky-500/15 text-foreground",
+  workers: "border-violet-500/35 bg-violet-500/15 text-foreground",
+  loops: "border-emerald-500/35 bg-emerald-500/15 text-foreground",
+} as const;
+
+// Kept outside cn(): tailwind-merge drops `focus-visible:outline` when `focus-visible:outline-2` follows it.
+const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
+
+const FILTER_DOT = { subagents: "bg-sky-500", workers: "bg-violet-500", loops: "bg-emerald-500" } as const;
+
+function FilterTab({ view, label, count, pressed, onClick, truncate }: {
+  view: View; label: string; count?: number | null; pressed: boolean; onClick: () => void; truncate?: boolean;
 }) {
   return (
-    <Button type="button" size="sm" variant="ghost" aria-pressed={pressed} onClick={onClick}
-      className={cn("h-7 gap-1 whitespace-nowrap px-2 text-xs", truncate ? "min-w-0" : "shrink-0",
-        pressed ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
+    <button type="button" aria-pressed={pressed} onClick={onClick}
+      className={FOCUS_RING + " " + cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+        pressed ? cn(FILTER_ACTIVE[view], "font-semibold")
+          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
+      <span className={truncate ? "max-w-[9rem] truncate" : "whitespace-nowrap"} title={truncate ? label : undefined}>{label}</span>
+      {view !== "all" && <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+        <span aria-hidden="true" className={cn("size-1.5 rounded-full", FILTER_DOT[view])} />
+        {count}
+      </span>}
+    </button>
+  );
+}
+
+function UtilityToggle({ children, pressed, onClick }: { children: ReactNode; pressed: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onClick}
+      className={FOCUS_RING + " " + cn("h-6 shrink-0 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors",
+        pressed ? "bg-background font-semibold text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
       {children}
-    </Button>
+    </button>
   );
 }
 
@@ -452,41 +500,55 @@ type View = "all" | "subagents" | "workers" | "loops";
 
 type HistoryItem = {
   key: string;
-  title: string; icon: ReactNode; status: string; byline?: string | null; projectName?: string | null;
-  at: string | number | null; children: ReactNode;
+  title: string; category: Category; providerId?: string | null; status: string; byline?: string | null;
+  projectName?: string | null; at: string | number | null; children: ReactNode;
 };
 
-function HistoryRow({ title, icon, status, byline, projectName, at, children, expanded, onToggle }: Omit<HistoryItem, "key"> & {
-  expanded: boolean; onToggle: () => void;
-}) {
+function HistoryRow({ title, category, providerId, providers, status, byline, projectName, at, children, expanded, onToggle }:
+  Omit<HistoryItem, "key"> & Pick<CardMetadata, "providers"> & { expanded: boolean; onToggle: () => void }) {
   const detailsId = useId();
   return (
-    <li className="rounded-md border border-border">
+    <li className={cn("rounded-lg border transition-colors",
+      expanded ? "border-border bg-card shadow-sm" : "border-transparent hover:bg-background/80")}>
       <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
         onClick={onToggle} title={title}
-        className="flex h-9 w-full items-center gap-1.5 rounded-md px-2 text-left hover:bg-muted/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-        {icon}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">{title}</span>
-        <span className="flex max-w-[58%] shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-          <MutedPill label={projectName} />
-          <Status label={status} tone={statusTone(status)} />
-          {byline && !projectName && <span className="truncate">· {byline}</span>}
-          {at !== null && <span className="shrink-0">· <RelativeTime value={at} /></span>}
+        className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+        <span aria-hidden="true" className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-md", CATEGORY_TILE[category])}>
+          {providerId ? <ProviderIcon providerKind="agent" provider={providers.get(providerId) ?? { id: providerId }}
+            className="size-3.5 shrink-0" />
+            : <Icon name={CATEGORY_ICON[category]} className="size-3.5 shrink-0" />}
         </span>
-        <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="size-3 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start justify-between gap-2">
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{title}</span>
+            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground"><RelativeTime value={at} /></span>
+          </span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+            <Status label={status} tone={statusTone(status)} />
+            <MutedPill label={projectName} />
+            {byline && <span className="min-w-0 max-w-full truncate">· {byline}</span>}
+          </span>
+        </span>
+        <Icon name="ChevronRight" className={cn("mt-1 size-3 shrink-0 text-muted-foreground transition-transform",
+          expanded && "rotate-90")} />
       </button>
-      {expanded && <div id={detailsId}>{children}</div>}
+      {expanded && <div id={detailsId} className="border-t border-border/70 px-3 py-2.5">{children}</div>}
     </li>
   );
 }
 
-function HistoryIcon({ providerId, icon, providers }: {
-  providerId?: string | null; icon: BuiltinIconName; providers: CardMetadata["providers"];
+function SectionHeader({ icon, title, badgeClass, children }: {
+  icon: BuiltinIconName; title: string; badgeClass: string; children: ReactNode;
 }) {
-  const className = "size-3.5 shrink-0 text-muted-foreground";
-  return providerId ? <ProviderIcon providerKind="agent"
-    provider={providers.get(providerId) ?? { id: providerId }} className={className} />
-    : <Icon name={icon} className={className} />;
+  return (
+    <div className="flex items-center gap-2">
+      <span aria-hidden="true" className={cn("grid size-6 shrink-0 place-items-center rounded-md", badgeClass)}>
+        <Icon name={icon} className="size-3.5" />
+      </span>
+      <h3 className="text-[13px] font-semibold tracking-tight text-foreground">{title}</h3>
+      {children}
+    </div>
+  );
 }
 
 function ActivityPanelContent({ threadId }: { threadId: string }) {
@@ -544,7 +606,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
       history.push({
         key, at: child.updatedAt, title: subagentTitle(child, workspace), projectName: child.projectName,
         status: child.archivedAt === null || child.status === "error" ? formatThreadStatus(child.status) : "Archived",
-        icon: <HistoryIcon providerId={child.providerId} icon="Bot" providers={providerMap} />,
+        category: "subagent", providerId: child.providerId,
         children: <SubagentCard child={child} workspace={workspace} history {...cardProps} />,
       });
     }
@@ -559,8 +621,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
       history.push({
         key, at: run.updatedAt, title: run.title, byline, projectName: run.projectName,
         status: formatCrewStatus(run.state, run.outcome),
-        icon: <HistoryIcon providerId={run.provider && mapCrewProviderToCloudroomId(run.provider)}
-          icon="Workflow" providers={providerMap} />,
+        category: "worker", providerId: run.provider ? mapCrewProviderToCloudroomId(run.provider) : null,
         children: <WorkerCard run={run} providers={providerMap} history openArtifact={openArtifact} />,
       });
     }
@@ -574,8 +635,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
       history.push({
         key, at: timestampMs(loop.lastRunAt ?? loop.updatedAt), title: redactIds(loop.name),
         status: loopStatus(loop), projectName: loop.projectName,
-        icon: <HistoryIcon providerId={loop.execution.mode === "agent" ? loop.execution.providerId : null}
-          icon="Repeat" providers={providerMap} />,
+        category: "loop", providerId: loop.execution.mode === "agent" ? loop.execution.providerId : null,
         children: <LoopCard loop={loop} threadId={threadId} history {...cardProps} />,
       });
     }
@@ -591,69 +651,93 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
     showLoops && data?.loopsWarning,
   ].filter((warning): warning is string => typeof warning === "string" && warning.length > 0);
   const workspaceLiveCount = scope === "thread" ? data?.fleet.workspaceLiveCount ?? 0 : 0;
+  const fleetVisible = !!data && (data.fleet.needsInputCount > 0 || data.fleet.runningCount > 0 || data.fleet.activeLoopsCount > 0);
+  const showEmpty = !!data && empty && !warnings.length && !workspaceLiveCount && !showArchivedLoading;
+
+  const hasNotices = !!(data && fleetVisible) || failed || !data || (data && showArchivedLoading) ||
+    workspaceLiveCount > 0 || showEmpty;
+  const footnote = warnings.length > 0 && (
+    <div className={cn("flex flex-col items-center gap-1 pt-3 text-center text-[11px] text-muted-foreground",
+      history.length > 0 ? "mt-auto" : "mt-auto px-3 pb-3")}>
+      {warnings.map((warning) => <p key={warning} role="status" className="inline-flex items-center gap-1.5">
+        <Icon name="Info" className="size-3.5 shrink-0" />{warning}
+      </p>)}
+    </div>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div className="sticky top-0 z-10 shrink-0 space-y-1 border-b border-border bg-background px-2 py-1.5">
-        <div role="group" aria-label="Filter activity" className="flex w-fit max-w-full items-center gap-0.5 rounded-md bg-muted p-0.5">
-          <Segment pressed={view === "all"} onClick={() => setSelected("all")}>All</Segment>
-          <Segment pressed={view === "subagents"} onClick={() => setSelected("subagents")}>
-            {workspace ? "Threads" : "Subagents"}{data && !data.subagentsWarning && " (" + children.length + ")"}
-          </Segment>
-          {external?.enabled && <Segment pressed={view === "workers"} onClick={() => setSelected("workers")} truncate>
-            <span className="min-w-0 truncate" title={external.label}>{external.label}</span>
-            {data && data.crewCoverage !== "unavailable" && <span className="shrink-0">({workers.length})</span>}
-          </Segment>}
-          <Segment pressed={view === "loops"} onClick={() => setSelected("loops")}>
-            Loops{data && !data.loopsWarning && " (" + loops.length + ")"}
-          </Segment>
+      <div className="sticky top-0 z-10 shrink-0 space-y-2 border-b border-border bg-background px-3 py-2.5">
+        <div role="group" aria-label="Filter activity" className="flex flex-wrap items-center gap-1">
+          <FilterTab view="all" label="All" pressed={view === "all"} onClick={() => setSelected("all")} />
+          <FilterTab view="subagents" label={workspace ? "Threads" : "Subagents"} pressed={view === "subagents"}
+            count={data && !data.subagentsWarning ? children.length : null} onClick={() => setSelected("subagents")} />
+          {external?.enabled && <FilterTab view="workers" label={external.label} pressed={view === "workers"} truncate
+            count={data && data.crewCoverage !== "unavailable" ? workers.length : null} onClick={() => setSelected("workers")} />}
+          <FilterTab view="loops" label="Loops" pressed={view === "loops"}
+            count={data && !data.loopsWarning ? loops.length : null} onClick={() => setSelected("loops")} />
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <div role="group" aria-label="Activity scope"
-            className="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-            <Segment pressed={scope === "thread"} onClick={() => setScope("thread")}>This thread</Segment>
-            <Segment pressed={scope === "project"} onClick={() => setScope("project")}>Project</Segment>
-            <Segment pressed={workspace} onClick={() => setScope("all")}>All projects</Segment>
+        <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/35 p-0.5">
+          <div role="group" aria-label="Activity scope" className="flex min-w-0 items-center gap-0.5">
+            <UtilityToggle pressed={scope === "thread"} onClick={() => setScope("thread")}>This thread</UtilityToggle>
+            <UtilityToggle pressed={scope === "project"} onClick={() => setScope("project")}>Project</UtilityToggle>
+            <UtilityToggle pressed={workspace} onClick={() => setScope("all")}>All projects</UtilityToggle>
           </div>
-          <div className="ml-auto flex items-center gap-0.5">
-            {showSubagents && <Segment pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>Archived</Segment>}
-            <Button type="button" variant="ghost" size="icon" className="size-7"
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+            {showSubagents && <UtilityToggle pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>Archived</UtilityToggle>}
+            <Button type="button" variant="ghost" size="icon" className="size-6"
               aria-label="Refresh activity" disabled={loading} onClick={() => void refresh()}>
-              <Icon name="RotateCcw" className={cn("size-4", loading && "motion-safe:animate-spin")} />
+              <Icon name="RotateCcw" className={cn("size-3.5", loading && "motion-safe:animate-spin")} />
             </Button>
           </div>
         </div>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-2">
-        {data && <FleetStrip fleet={data.fleet} all={workspace} />}
-        {failed && <p role="alert" className="text-xs text-destructive">Activity couldn’t load. Use Refresh to try again.</p>}
-        {!data && !failed && <p role="status" className="text-xs text-muted-foreground">Loading activity…</p>}
-        {warnings.map((warning) => <p key={warning} role="status" className="text-xs text-muted-foreground">{warning}</p>)}
-        {data && showArchivedLoading && <p role="status" className="text-xs text-muted-foreground">Loading archived {workspace ? "threads" : "subagents"}…</p>}
-        {workspaceLiveCount > 0 && <button type="button" onClick={() => setScope("all")}
-          className="rounded-sm text-left text-xs font-medium text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-          {workspaceLiveCount} active across other projects · View All projects
-        </button>}
-        {data && empty && !warnings.length && !workspaceLiveCount && !showArchivedLoading &&
-          <p className="text-xs text-muted-foreground">No activity in this view.</p>}
-        {active.length > 0 && <section aria-label="Active Now" className="space-y-1.5">
-          <h3 className="text-xs font-semibold">Active Now</h3>
-          <ul className="space-y-1.5">{active}</ul>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {hasNotices && <div className="space-y-2 px-3 pt-2.5">
+          {data && <FleetStrip fleet={data.fleet} all={workspace} />}
+          {failed && <p role="alert" className="text-xs text-destructive">Activity couldn’t load. Use Refresh to try again.</p>}
+          {!data && !failed && <p role="status" className="text-xs text-muted-foreground">Loading activity…</p>}
+          {data && showArchivedLoading && <p role="status" className="text-xs text-muted-foreground">Loading archived {workspace ? "threads" : "subagents"}…</p>}
+          {workspaceLiveCount > 0 && <button type="button" onClick={() => setScope("all")}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-primary/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="min-w-0">{workspaceLiveCount} active across other projects</span>
+            <span className="inline-flex shrink-0 items-center gap-0.5">View All projects<Icon name="ChevronRight" className="size-3" /></span>
+          </button>}
+          {showEmpty && <p className="text-xs text-muted-foreground">No activity in this view.</p>}
+        </div>}
+        {active.length > 0 && <section aria-label="Active now" className="px-3 pt-3 pb-5">
+          <div className="mb-2.5">
+            <SectionHeader icon="Zap" title="Active now" badgeClass="border border-sky-500/30 bg-sky-500/15 text-foreground">
+              <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium tabular-nums text-foreground">
+                <LiveDot />{active.length} live
+              </span>
+            </SectionHeader>
+          </div>
+          <ul className="space-y-2">{active}</ul>
         </section>}
-        {history.length > 0 && <section aria-label="Recent History" className="space-y-1.5">
-          <h3 className="text-xs font-semibold">Recent History</h3>
-          <ul className="space-y-1.5">
+        {history.length > 0 && <section aria-label="Recent history" className={cn(
+          "flex flex-1 flex-col bg-muted/50 px-2.5 pt-3 pb-4", (active.length > 0 || hasNotices) && "border-t border-border")}>
+          <div className="mb-2 px-1">
+            <SectionHeader icon="Clock" title="Recent history" badgeClass="border border-border bg-background text-muted-foreground">
+              <span className="ml-auto text-xs font-medium tabular-nums text-muted-foreground">{history.length}</span>
+            </SectionHeader>
+          </div>
+          <ul className="space-y-1">
             {(showAllHistory ? history : history.slice(0, historyLimit)).map(({ key, ...item }, index) => {
               const defaultExpanded = index < expandedHistoryCount;
-              return <HistoryRow key={key} {...item} expanded={overrides[key] ?? defaultExpanded}
+              return <HistoryRow key={key} {...item} providers={providerMap} expanded={overrides[key] ?? defaultExpanded}
                 onToggle={() => setOverrides((current) => ({ ...current, [key]: !(current[key] ?? defaultExpanded) }))} />;
             })}
           </ul>
-          {more > 0 && <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs"
-            aria-expanded={showAllHistory} onClick={() => setShowAllHistory(!showAllHistory)}>
+          {more > 0 && <button type="button" aria-expanded={showAllHistory} onClick={() => setShowAllHistory(!showAllHistory)}
+            className="mx-auto mt-3 flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             {showAllHistory ? "Show fewer" : "Show " + more + " more"}
-          </Button>}
+            <Icon name="ChevronDown" className={cn("size-3.5 text-muted-foreground transition-transform", showAllHistory && "rotate-180")} />
+          </button>}
+          {footnote}
         </section>}
+        {history.length === 0 && footnote}
       </div>
     </div>
   );

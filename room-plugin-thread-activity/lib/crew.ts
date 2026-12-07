@@ -212,7 +212,7 @@ export async function readCrewRuns(
   const localScope = createCrewScopeClassifier(threadId, projectRoots, projectId);
   const classifyScope = workspace ? createWorkspaceClassifier(threadId, projectId, workspace) : (run: RunLocation) => {
     const scope = localScope(run);
-    return scope ? { scope, projectId } : null;
+    return scope ? { scope, projectId: projectId ?? null, projectName: null } : null;
   };
   try {
     const configured = resolve(directory.trim());

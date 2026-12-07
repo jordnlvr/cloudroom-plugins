@@ -298,7 +298,7 @@ export default function plugin(room: RoomPluginApi) {
       }));
     }
     const subagents = sorted.map((child) => subagentSchema.parse({
-      ...child, projectName: all ? names?.get(child.projectId) ?? null : undefined, preview: previews.get(child.id) ?? null,
+      ...child, projectName: all ? names?.get(child.projectId) ?? null : null, preview: previews.get(child.id) ?? null,
     }));
     const subagentsWarning = children === null || archived === null
       ? `Some ${all ? "threads" : "subagents"} are unavailable. Refresh activity to try again.`

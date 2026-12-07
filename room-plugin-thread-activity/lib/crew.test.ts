@@ -247,3 +247,31 @@ test("resolves the Evo preset and flags missing or invalid external folders as u
     assert.match(result.warning ?? "", /external runs folder|configured runs folder/);
   }
 });
+
+function assertStrictJsonValues(value: unknown, path = "$"): void {
+  assert.notEqual(value, undefined, `${path} must not be undefined`);
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertStrictJsonValues(item, `${path}[${index}]`));
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, nested] of Object.entries(value)) {
+      assertStrictJsonValues(nested, `${path}.${key}`);
+    }
+  }
+}
+
+test("emits strict JSON values with no undefined fields across local and workspace scopes", async (t) => {
+  const dir = await fixture(t);
+  await status(dir, "local-run", { launchSession: threadId });
+  const localNoProject = await readCrewRuns("evo-crew", dir, threadId, projectRoots);
+  assert.equal(localNoProject.runs.length, 1);
+  assert.equal(localNoProject.runs[0].projectId, null);
+  assert.equal(localNoProject.runs[0].projectName, null);
+  assertStrictJsonValues(localNoProject);
+
+  const workspace = await readCrewRuns("evo-crew", dir, threadId, projectRoots, "proj_main", {
+    projects: [{ id: "proj_main", name: "Main", sources: [{ type: "local_path", path: "C:/Proj" }] }],
+    threadProjects: new Map([[threadId, "proj_main"]]),
+  });
+  assert.equal(workspace.runs.length, 1);
+  assertStrictJsonValues(workspace);
+});

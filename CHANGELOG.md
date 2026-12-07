@@ -2,6 +2,13 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.4.1` — 2026-12-07
+- **Colour-coded category lanes:** Filter pills carry their own colour (All primary, Subagents/Threads sky, external workers violet, Loops emerald) with a dot and plain count, and active cards lead with a matching category tile.
+- **Recent history band:** History sits in a full-bleed muted band with two-line rows (title and time, then status, project and byline) and the real LLM provider icon in each row’s tile.
+- **Framed utility bar:** `This thread` / `Project` / `All projects`, `Archived` and Refresh share one framed bar that fits a 360 px panel.
+- **Status and coverage:** `Pending` and `Queued` now read amber (waiting) instead of running blue, and coverage warnings move to a quiet footnote at the bottom.
+- **RPC JSON serialization fix:** Normalized `projectName` and `projectId` to `null` (never `undefined`) in `activity_get` results so Cloudroom's strict JSON-value RPC validator never fails on thread or project scopes.
+
 ## `thread-activity/v0.4.0` — 2026-12-07
 - **Cross-Workspace `All projects` Mission Control:** Switch cleanly between `This thread`, `Project`, and `All projects` to track live threads, subagents, loops, and external workers across all visible projects with project name pills and a 1-click shortcut when the current thread is idle.
 - **Live Fleet Summary Strip & 1-Second Timers:** Compact top summary strip (`Needs input`, `Running`, `Loops`, `Projects`) and live 1-second ticking elapsed timers on active cards.
