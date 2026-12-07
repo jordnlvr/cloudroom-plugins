@@ -2,10 +2,11 @@ import { defineRpcContract, type RoomPluginApi } from "@cloudroom-dev/plugin-sdk
 import { lstatSync, watch, type FSWatcher } from "node:fs";
 import { z } from "zod";
 import {
-  coverageSchema, externalConfigSchema, externalFeedSettings, externalWorkerRunSchema, readCrewRuns,
+  coverageSchema, externalConfigSchema, externalFeedSettings, externalWorkerRunSchema, readCrewRuns, type CrewWorkspace,
 } from "./lib/crew.ts";
 import {
-  formatCrewStatus, formatThreadStatus, isCompletedOneShot, isRunning, loopScope, timestampMs,
+  compareActivityThreads, formatCrewStatus, formatThreadStatus, isCompletedOneShot, isLiveSubagent,
+  loopScope, redactIds, summarizeFleet, timestampMs,
 } from "./lib/format.ts";
 
 const id = z.string().min(1);
@@ -16,6 +17,7 @@ const threadSchema = z.object({
   titleFallback: z.string().nullable(),
 });
 const subagentSchema = threadSchema.extend({
+  projectName: z.string().nullable().optional(),
   status: z.enum(["active", "starting", "stopping", "idle", "error", "pending"]),
   hasPendingInteraction: z.boolean(),
   providerId: z.string(),
@@ -64,12 +66,18 @@ const automationList = z.array(z.union([automationReadProblem, automationSchema]
 const automationRunResponse = z.object({ run: z.object({ id, automationId: id, status: runStatus }) });
 const automationUpdateResponse = automationSchema.pick({ id: true, projectId: true, enabled: true });
 const loopSchema = automationSchema.extend({
-  scope: z.enum(["thread", "project"]),
+  scope: z.enum(["thread", "project", "workspace"]),
+  projectName: z.string().nullable().optional(),
   isCompletedOneShot: z.boolean(),
 });
+const projectList = z.array(z.object({
+  id, name: z.string(), kind: z.enum(["personal", "standard"]),
+  sources: z.array(z.object({ type: z.string(), path: z.string() })),
+}));
 
 const activityInput = z.object({
   threadId: id,
+  scope: z.enum(["thread", "project", "all"]).default("thread"),
   includeArchivedChildren: z.boolean().default(false),
   includePreviews: z.boolean().default(true),
 });
@@ -83,6 +91,13 @@ const activityOutput = z.object({
   externalConfig: externalConfigSchema,
   loops: z.array(loopSchema),
   loopsWarning: z.string().nullable(),
+  fleet: z.object({
+    runningCount: z.number().int().nonnegative(),
+    needsInputCount: z.number().int().nonnegative(),
+    activeLoopsCount: z.number().int().nonnegative(),
+    activeProjectCount: z.number().int().nonnegative(),
+    workspaceLiveCount: z.number().int().nonnegative(),
+  }),
   fetchedAt: z.number(),
 });
 const threadAction = {
@@ -95,6 +110,7 @@ const loopAction = {
 };
 
 export type Activity = z.infer<typeof activityOutput>;
+export type ActivityScope = z.infer<typeof activityInput>["scope"];
 export type Subagent = z.infer<typeof subagentSchema>;
 export type Loop = z.infer<typeof loopSchema>;
 
@@ -161,7 +177,9 @@ export default function plugin(room: RoomPluginApi) {
     },
   });
 
-  async function getCrew(projectId: string, threadId: string, signal?: AbortSignal): Promise<
+  async function getCrew(
+    projectId: string, threadId: string, signal?: AbortSignal, workspace?: CrewWorkspace,
+  ): Promise<
     Pick<Activity, "crewRuns" | "crewWarning" | "crewCoverage" | "externalConfig">
   > {
     let externalConfig: Activity["externalConfig"] = { mode: "off", enabled: false, label: "External Workers" };
@@ -169,13 +187,16 @@ export default function plugin(room: RoomPluginApi) {
       const { directory, ...config } = externalFeedSettings(await settings.get());
       externalConfig = config;
       if (!config.enabled) return { externalConfig, crewRuns: [], crewWarning: null, crewCoverage: "complete" };
-      const project = directory ? await projects.get({ projectId, signal }).catch(() => null) : null;
+      const project = directory && !workspace ? await projects.get({ projectId, signal }).catch(() => null) : null;
       const roots = project?.sources.filter((source) => source.type === "local_path").map((source) => source.path) ?? [];
-      const { runs, warning, coverage } = await readCrewRuns(config.mode, directory, threadId, roots, projectId);
+      const { runs, warning, coverage } = await readCrewRuns(config.mode, directory, threadId, roots, projectId, workspace);
+      const hasProjectPaths = workspace ? workspace.projects !== null : project !== null;
       return {
         externalConfig, crewRuns: runs,
-        crewCoverage: coverage === "complete" && !project ? "partial" : coverage,
-        crewWarning: warning ?? (project ? null : "Project paths are unavailable. Workers linked only by folder may be missing."),
+        crewCoverage: coverage === "complete" && !hasProjectPaths ? "partial" : coverage,
+        crewWarning: warning ?? (hasProjectPaths ? null : workspace
+          ? "Some external workers could not be matched to a project."
+          : "Project paths are unavailable. Workers linked only by folder may be missing."),
       };
     } catch {
       return {
@@ -185,7 +206,7 @@ export default function plugin(room: RoomPluginApi) {
     }
   }
 
-  const getLoops = async (projectId: string, threadId: string, signal?: AbortSignal) => {
+  const getLoops = async (projectId: string, threadId: string, signal?: AbortSignal): Promise<Pick<Activity, "loops" | "loopsWarning">> => {
     try {
       const parsed = automationList.safeParse(await plugins.callRpc({
         pluginId: "automations",
@@ -210,29 +231,64 @@ export default function plugin(room: RoomPluginApi) {
     }
   };
 
+  async function getWorkspaceLoops(
+    projectId: string, threadId: string, projectNames: ReadonlyMap<string, string> | null, signal?: AbortSignal,
+  ): Promise<Pick<Activity, "loops" | "loopsWarning">> {
+    const projectIds = projectNames ? [...projectNames.keys()].slice(0, 20) : [projectId];
+    const loops: Loop[] = [];
+    let loopsWarning = projectNames ? null : "The project list is unavailable. Only loops from this project are shown.";
+    for (let offset = 0; offset < projectIds.length; offset += 4) {
+      const batch = await Promise.all(projectIds.slice(offset, offset + 4).map(async (id) => {
+        const result = await getLoops(id, threadId, signal);
+        return {
+          loopsWarning: result.loopsWarning,
+          loops: result.loops.map((loop): Loop => ({
+            ...loop, scope: id === projectId ? loop.scope : "workspace", projectName: projectNames?.get(id) ?? null,
+          })),
+        };
+      }));
+      for (const result of batch) {
+        loops.push(...result.loops);
+        if (result.loopsWarning) loopsWarning ??= "Some background loops are unavailable. Refresh activity to try again.";
+      }
+    }
+    return { loops: loops.sort(compareLoops), loopsWarning };
+  }
+
+  const workspaceQuery = { archived: false, includeHidden: false, limit: 120 };
   const getActivity = async (
-    { threadId, includeArchivedChildren, includePreviews }: z.infer<typeof activityInput>,
+    { threadId, scope, includeArchivedChildren, includePreviews }: z.infer<typeof activityInput>,
     signal?: AbortSignal,
   ): Promise<Activity> => {
-    const childQuery = { parentThreadId: threadId, includeHidden: true, signal };
-    const currentActivity = threads.get({ threadId, signal }).then(async (result) => {
-      const thread = threadSchema.parse("thread" in result ? result.thread : result);
-      const [crew, loops] = await Promise.all([
-        getCrew(thread.projectId, threadId, signal),
-        getLoops(thread.projectId, threadId, signal),
+    const all = scope === "all";
+    const childQuery = all ? { includeHidden: false, signal } : { parentThreadId: threadId, includeHidden: true, signal };
+    const open = threads.list(all ? { ...workspaceQuery, signal } : { ...childQuery, archived: false, limit: 100 }).catch(() => null);
+    const projectListRequest = all
+      ? projects.list({ hidden: false, signal }).then((result) => projectList.parse(result).filter((project) => project.kind === "standard"))
+        .catch(() => null)
+      : Promise.resolve(null);
+    const threadRequest = threads.get({ threadId, signal }).then((result) =>
+      threadSchema.parse("thread" in result ? result.thread : result));
+    const sources = Promise.all([threadRequest, projectListRequest]).then(async ([thread, visibleProjects]) => {
+      const names = visibleProjects ? new Map(visibleProjects.map(({ id, name }) => [id, name])) : null;
+      const crew = all ? open.then((items) => getCrew(thread.projectId, threadId, signal, {
+        projects: visibleProjects, threadProjects: new Map((items ?? []).map((item) => [item.id, item.projectId])),
+      })) : getCrew(thread.projectId, threadId, signal);
+      const [crewData, loopData] = await Promise.all([
+        crew,
+        all ? getWorkspaceLoops(thread.projectId, threadId, names, signal) : getLoops(thread.projectId, threadId, signal),
       ]);
-      return { thread, ...crew, ...loops };
+      return { thread, names, ...crewData, ...loopData };
     });
     const [children, archived, current] = await Promise.all([
-      threads.list({ ...childQuery, archived: false, limit: 100 }).catch(() => null),
+      open,
       includeArchivedChildren ? threads.list({ ...childQuery, archived: true, limit: 50 }).catch(() => null) : [],
-      currentActivity,
+      sources,
     ]);
+    const { names, ...activity } = current;
     const sorted = [...new Map([...(archived ?? []), ...(children ?? [])].map((child) => [child.id, child])).values()]
-      .sort((a, b) =>
-        Number(b.hasPendingInteraction) - Number(a.hasPendingInteraction) ||
-        Number(isRunning(b.status) || b.status === "pending") -
-        Number(isRunning(a.status) || a.status === "pending") || b.updatedAt - a.updatedAt);
+      .filter((child) => !all || child.id !== threadId).sort(compareActivityThreads);
+    if (all) sorted.length = Math.min(sorted.length, 60);
     const candidates = includePreviews ? sorted.filter((child) => child.archivedAt == null).slice(0, 10) : [];
     const previews = new Map<string, string | null>();
     for (let offset = 0; offset < candidates.length; offset += 4) {
@@ -241,10 +297,23 @@ export default function plugin(room: RoomPluginApi) {
         previews.set(child.id, (partialOutput?.trim() || output?.trim())?.slice(0, 220).trimEnd() || null);
       }));
     }
-    const subagents = sorted.map((child) => subagentSchema.parse({ ...child, preview: previews.get(child.id) ?? null }));
+    const subagents = sorted.map((child) => subagentSchema.parse({
+      ...child, projectName: all ? names?.get(child.projectId) ?? null : undefined, preview: previews.get(child.id) ?? null,
+    }));
     const subagentsWarning = children === null || archived === null
-      ? "Some subagents are unavailable. Refresh activity to try again." : null;
-    return { ...current, subagents, subagentsWarning, fetchedAt: Date.now() };
+      ? `Some ${all ? "threads" : "subagents"} are unavailable. Refresh activity to try again.`
+      : all && !names ? "Project names are unavailable. Refresh activity to try again." : null;
+    const crewRuns = activity.crewRuns.filter((run) => scope !== "thread" || run.scope === "thread");
+    const loops = activity.loops.filter((loop) => scope !== "thread" || loop.scope === "thread");
+    const fleet = summarizeFleet(subagents, crewRuns, loops);
+    const workspaceLiveCount = scope === "thread" && includePreviews &&
+        !fleet.runningCount && !fleet.needsInputCount && !fleet.activeLoopsCount
+      ? (await threads.list({ ...workspaceQuery, signal }).catch(() => [])).filter((item) =>
+        item.id !== threadId && item.projectId !== activity.thread.projectId && isLiveSubagent(item)).length
+      : 0;
+    return {
+      ...activity, subagents, subagentsWarning, crewRuns, loops, fleet: { ...fleet, workspaceLiveCount }, fetchedAt: Date.now(),
+    };
   };
 
   const changeThread = async (method: "stop" | "archive" | "unarchive", threadId: string) => {
@@ -284,7 +353,7 @@ export default function plugin(room: RoomPluginApi) {
     loop_resume: (input) => changeLoop("automations_resume", input),
   });
 
-  const usage = "room-cli thread-activity show [threadId] [--include-archived] [--json]";
+  const usage = "room-cli thread-activity show [threadId] [--all] [--include-archived] [--json]";
   const summary = "Inspect a thread's subagents, background loops, and optional external workers";
   room.cli.register({
     name: "thread-activity",
@@ -297,11 +366,15 @@ export default function plugin(room: RoomPluginApi) {
       const ids = args.filter((arg) => !arg.startsWith("-"));
       const flags = args.filter((arg) => arg.startsWith("-"));
       if (command !== "show" || ids.length > 1 ||
-          flags.some((flag) => flag !== "--json" && flag !== "--include-archived")) {
+          flags.some((flag) => flag !== "--json" && flag !== "--include-archived" && flag !== "--all")) {
         return { exitCode: 1, stderr: usage };
       }
       const threadId = ids[0] ?? context.threadId ?? process.env.ROOM_THREAD_ID;
-      const input = activityInput.safeParse({ threadId: threadId?.trim(), includeArchivedChildren: flags.includes("--include-archived") });
+      const all = flags.includes("--all");
+      const input = activityInput.safeParse({
+        threadId: threadId?.trim(), scope: all ? "all" : "thread",
+        includeArchivedChildren: flags.includes("--include-archived"),
+      });
       if (!input.success) {
         return { exitCode: 1, stderr: "Provide a thread ID or run from a Cloudroom thread." };
       }
@@ -311,22 +384,22 @@ export default function plugin(room: RoomPluginApi) {
       return {
         exitCode: 0,
         stdout: [
-          thread.title || thread.titleFallback || "Thread activity",
+          all ? "All projects" : redactIds(thread.title || thread.titleFallback || "Thread activity"),
           "",
-          `Subagents (${subagents.length})`,
+          `${all ? "Threads" : "Subagents"} (${subagents.length})`,
           ...(subagentsWarning ? [subagentsWarning] : []),
           ...subagents.map((child) =>
-            `  ${child.title || child.titleFallback || "Untitled subagent"} · ${formatThreadStatus(child.status, child.hasPendingInteraction)}${child.archivedAt === null ? "" : " · Archived"}`),
+            `  ${redactIds(child.title || child.titleFallback || (all ? "Untitled thread" : "Untitled subagent"))}${child.projectName ? " · " + redactIds(child.projectName) : ""} · ${formatThreadStatus(child.status, child.hasPendingInteraction)}${child.archivedAt === null ? "" : " · Archived"}`),
           ...(externalConfig.enabled ? ["", `${externalConfig.label} (${crewRuns.length})`] : []),
           ...(crewWarning ? [crewWarning] : []),
           ...(externalConfig.enabled && crewCoverage === "partial" ? ["Some external runs may be missing."] : []),
           ...crewRuns.map((run) =>
-            `  ${run.title} · ${run.scope === "thread" ? "This thread" : "Project"} · ${formatCrewStatus(run.state, run.outcome)}`),
+            `  ${run.title} · ${run.projectName ? redactIds(run.projectName) : run.scope === "thread" ? "This thread" : run.scope === "project" ? "Project" : "Workspace"} · ${formatCrewStatus(run.state, run.outcome)}`),
           "",
           `Background loops (${loops.length})`,
           ...(loopsWarning ? [loopsWarning] : []),
           ...loops.map((loop) =>
-            `  ${loop.name} · ${loop.scope === "thread" ? "This thread" : "Project"} · ${loop.isCompletedOneShot ? "Completed" : loop.enabled ? "Active" : "Paused"}`),
+            `  ${redactIds(loop.name)} · ${loop.projectName ? redactIds(loop.projectName) : loop.scope === "thread" ? "This thread" : loop.scope === "project" ? "Project" : "Workspace"} · ${loop.lastRunStatus === "running" ? "Running" : loop.isCompletedOneShot ? "Completed" : loop.enabled ? "Active" : "Paused"}`),
         ].join("\n"),
       };
     },

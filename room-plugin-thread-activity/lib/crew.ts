@@ -80,7 +80,9 @@ export const externalWorkerRunSchema = workerIdentity.omit({ cwd: true }).extend
   summary: z.string().nullable(),
   startedAt: z.string().nullable(),
   updatedAt: z.string(),
-  scope: z.enum(["thread", "project"]),
+  scope: z.enum(["thread", "project", "workspace"]),
+  projectId: z.string().nullable().optional(),
+  projectName: z.string().nullable().optional(),
   durationMs: z.number().nullable(),
   usage: z.object({ input: z.number().nullable(), output: z.number().nullable() }).nullable(),
   reportPath: z.string().nullable(),
@@ -88,6 +90,12 @@ export const externalWorkerRunSchema = workerIdentity.omit({ cwd: true }).extend
 });
 export type ExternalWorkerRun = z.infer<typeof externalWorkerRunSchema>;
 type RunData = Omit<ExternalWorkerRun, "reportPath" | "diffPath">;
+type RunScope = Pick<RunData, "scope" | "projectId" | "projectName">;
+type RunLocation = { launchSession?: string | null; threadId?: string | null; projectId?: string | null; cwd?: string | null };
+export type CrewWorkspace = {
+  projects: readonly { id: string; name: string; sources: readonly { type: string; path: string }[] }[] | null;
+  threadProjects: ReadonlyMap<string, string>;
+};
 type FeedResult = {
   runs: ExternalWorkerRun[];
   warning: string | null;
@@ -104,12 +112,34 @@ function normalizedPath(value: string): string | null {
 
 export function createCrewScopeClassifier(threadId: string, projectRoots: readonly string[], projectId?: string) {
   const roots = projectRoots.map(normalizedPath).filter((root) => root !== null);
-  return (run: { launchSession?: unknown; threadId?: unknown; projectId?: unknown; cwd?: unknown }): RunData["scope"] | null => {
+  return (run: RunLocation): "thread" | "project" | null => {
     if (run.threadId === threadId || run.launchSession === threadId) return "thread";
     if (run.projectId) return run.projectId === projectId ? "project" : null;
     const cwd = typeof run.cwd === "string" ? normalizedPath(run.cwd) : null;
     return cwd && roots.some((root) => cwd === root || cwd.startsWith(root === "/" ? root : root + "/"))
       ? "project" : null;
+  };
+}
+
+function createWorkspaceClassifier(threadId: string, projectId: string | undefined, workspace: CrewWorkspace) {
+  const projects = workspace.projects ?? [];
+  const names = new Map(projects.map((project) => [project.id, project.name]));
+  const roots = projects.flatMap((project) => project.sources.flatMap((source) => {
+    const path = source.type === "local_path" ? normalizedPath(source.path) : null;
+    return path === null ? [] : [{ path, projectId: project.id }];
+  })).sort((a, b) => b.path.length - a.path.length);
+  return (run: RunLocation): RunScope => {
+    const linkedThread = run.threadId ?? run.launchSession;
+    const cwd = run.cwd ? normalizedPath(run.cwd) : null;
+    const threadMatch = linkedThread === threadId;
+    const matchedProject = (threadMatch ? projectId : run.projectId) ??
+      (linkedThread ? workspace.threadProjects.get(linkedThread) : undefined) ??
+      (cwd ? roots.find(({ path }) => cwd === path || cwd.startsWith(path === "/" ? path : path + "/"))?.projectId : undefined);
+    return {
+      scope: threadMatch ? "thread" : matchedProject && matchedProject === projectId ? "project" : "workspace",
+      projectId: matchedProject ?? null,
+      projectName: matchedProject ? names.get(matchedProject) ?? null : null,
+    };
   };
 }
 
@@ -119,7 +149,7 @@ function sumKnown(values: (number | null | undefined)[]): number | null {
 
 function parseRun(
   raw: unknown, expectedId: string, mode: Exclude<ExternalMode, "off">, modifiedAt: number,
-  classifyScope: ReturnType<typeof createCrewScopeClassifier>,
+  classifyScope: (run: RunLocation) => RunScope | null,
 ): RunData | null {
   if (mode === "json-folder") {
     const parsed = genericStatus.safeParse(raw);
@@ -129,7 +159,7 @@ function parseRun(
     if (!scope) return null;
     const title = extractCrewHeadline(rawTitle, name ?? "External worker");
     return {
-      id, name, role, provider, model, title, state, scope, outcome: null, effort: null, startedAt: null,
+      id, name, role, provider, model, title, state, ...scope, outcome: null, effort: null, startedAt: null,
       updatedAt, durationMs: durationMs ?? null, usage: null,
       summary: extractCrewSummary(summary, title) ?? extractCrewSummary(rawTitle, title),
     };
@@ -145,7 +175,7 @@ function parseRun(
   const input = sumKnown(attempts.map((attempt) => attempt.usage?.input));
   const output = sumKnown(attempts.map((attempt) => attempt.usage?.output));
   return {
-    id, name, role, provider, model, state, outcome, effort, title, scope,
+    id, name, role, provider, model, state, outcome, effort, title, ...scope,
     summary: extractCrewSummary(task, title), startedAt: at, updatedAt: new Date(modifiedAt).toISOString(),
     durationMs: sumKnown(attempts.map((attempt) => attempt.ms)),
     usage: input === null && output === null ? null : { input, output },
@@ -173,12 +203,17 @@ async function artifactPath(path: string): Promise<string | null> {
 
 export async function readCrewRuns(
   mode: ExternalMode, directory: string, threadId: string, projectRoots: readonly string[], projectId?: string,
+  workspace?: CrewWorkspace,
 ): Promise<FeedResult> {
   if (mode === "off") return { runs: [], warning: null, coverage: "complete" };
   if (!directory.trim()) {
     return { runs: [], warning: "Set an external runs folder to show workers.", coverage: "unavailable" };
   }
-  const classifyScope = createCrewScopeClassifier(threadId, projectRoots, projectId);
+  const localScope = createCrewScopeClassifier(threadId, projectRoots, projectId);
+  const classifyScope = workspace ? createWorkspaceClassifier(threadId, projectId, workspace) : (run: RunLocation) => {
+    const scope = localScope(run);
+    return scope ? { scope, projectId } : null;
+  };
   try {
     const configured = resolve(directory.trim());
     if (!(await lstat(configured)).isDirectory()) throw new Error("Expected a regular directory.");

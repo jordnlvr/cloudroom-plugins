@@ -106,6 +106,28 @@ test("keeps older running thread workers after more than 125 unrelated statuses"
   assert.equal(coverage, "complete");
 });
 
+test("reads workspace workers once and attributes them by thread or the most specific project path", async (t) => {
+  const dir = await fixture(t);
+  await Promise.all([
+    status(dir, "local", { cwd: "C:/Proj/nested/src" }),
+    status(dir, "by-path", { launchSession: null, cwd: "C:/Proj/nested/src" }),
+    status(dir, "by-thread", { launchSession: "thr_remote", cwd: "C:/Proj/src", state: "running" }),
+    status(dir, "unknown", { launchSession: null, cwd: "C:/Proj/nested2/../../Other", state: "running" }),
+  ]);
+  const { runs, coverage } = await readCrewRuns("evo-crew", dir, threadId, projectRoots, "A", {
+    projects: [
+      { id: "A", name: "Parent", sources: [{ type: "local_path", path: "C:/Proj" }] },
+      { id: "B", name: "Nested", sources: [{ type: "local_path", path: "C:/Proj/nested" }] },
+    ],
+    threadProjects: new Map([["thr_remote", "B"]]),
+  });
+  assert.equal(coverage, "complete");
+  assert.deepEqual(Object.fromEntries(runs.map(({ id, scope, projectId, projectName }) => [id, [scope, projectId, projectName]])), {
+    local: ["thread", "A", "Parent"], "by-path": ["workspace", "B", "Nested"],
+    "by-thread": ["workspace", "B", "Nested"], unknown: ["workspace", null, null],
+  });
+});
+
 test("caps the 400 newest status reads and flags scan and output truncation independently", async (t) => {
   const dir = await fixture(t);
   const ids = Array.from({ length: 401 }, (_, index) => "job-" + String(index).padStart(3, "0"));

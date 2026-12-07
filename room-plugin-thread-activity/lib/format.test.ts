@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  extractCrewHeadline, extractCrewSummary, formatCrewStatus, formatDuration, formatModel, formatProvider, formatRelativeTime,
-  formatThreadStatus, formatTrigger, isActiveCrewRun, isCompletedOneShot, isScheduledSoon, loopScope,
-  mapCrewProviderToCloudroomId, redactIds, type ThreadStatus,
+  compareActivityThreads, extractCrewHeadline, extractCrewSummary, formatCrewStatus, formatDuration, formatElapsed,
+  formatModel, formatProvider, formatRelativeTime, formatThreadStatus, formatTrigger, isActiveCrewRun, isCompletedOneShot,
+  isLiveSubagent, isScheduledSoon, loopScope, mapCrewProviderToCloudroomId, redactIds, summarizeFleet, type ThreadStatus,
 } from "./format.ts";
 
 test("formats known providers and normalizes other provider and model names", () => {
@@ -97,6 +97,50 @@ test("formats past, future, and recent timestamps and preserves missing times", 
   assert.equal(formatRelativeTime(null, now), null);
 });
 
+test("elapsed advances one second and preserves unknown timestamps", () => {
+  const start = Date.parse("2026-12-07T17:45:00Z");
+  assert.equal(formatElapsed(start, start + 59_999), "59s");
+  assert.equal(formatElapsed(new Date(start).toISOString(), start + 60_999), "1m 0s");
+  assert.equal(formatElapsed(start, start - 1), "0s");
+  assert.equal(formatElapsed(null, start), null);
+  assert.equal(formatElapsed("invalid", start), null);
+});
+
+test("orders open input requests before live threads and sorts recent history by update", () => {
+  const thread = { projectId: "A", archivedAt: null, hasPendingInteraction: false, status: "idle" as ThreadStatus };
+  const input = { ...thread, hasPendingInteraction: true, updatedAt: 1 };
+  const queued = { ...thread, status: "pending" as const, updatedAt: 2 };
+  const running = { ...thread, status: "active" as const, updatedAt: 3 };
+  const archived = { ...input, status: "active" as const, archivedAt: 10, updatedAt: 10 };
+  const recent = { ...thread, updatedAt: 4 };
+  assert.deepEqual([recent, queued, archived, input, running].sort(compareActivityThreads), [
+    input, running, queued, archived, recent,
+  ]);
+  assert.deepEqual([input, running, queued, archived, recent].map(isLiveSubagent), [true, true, true, false, false]);
+});
+
+test("fleet counts input separately and deduplicates projects across active sources", () => {
+  const thread = { projectId: "A", archivedAt: null, hasPendingInteraction: false, status: "active" as ThreadStatus };
+  const threads = [
+    thread, { ...thread, projectId: "B", hasPendingInteraction: true },
+    { ...thread, projectId: "archived", archivedAt: 1 }, { ...thread, projectId: "idle", status: "idle" as const },
+  ];
+  const workers = [
+    { projectId: "B", state: "queued" }, { projectId: null, state: "running" }, { projectId: "done", state: "done" },
+  ];
+  const loops = [
+    { projectId: "A", enabled: true, lastRunStatus: "succeeded" },
+    { projectId: "C", enabled: false, lastRunStatus: "running" },
+    { projectId: "paused", enabled: false, lastRunStatus: "succeeded" },
+  ];
+  assert.deepEqual(summarizeFleet(threads, workers, loops), {
+    runningCount: 4, needsInputCount: 1, activeLoopsCount: 2, activeProjectCount: 3,
+  });
+  assert.deepEqual(summarizeFleet([], [], []), {
+    runningCount: 0, needsInputCount: 0, activeLoopsCount: 0, activeProjectCount: 0,
+  });
+});
+
 test("matches all three thread references independently", () => {
   const threadId = "thr_current";
   const base = { execution: { targetThreadId: "thr_other" }, createdByThreadId: null, lastRunThreadId: null };
@@ -132,4 +176,12 @@ test("labels triggers and hides opaque references appearing in human-facing fiel
   assert.equal(formatTrigger({ triggerType: "webhook" }), "Webhook");
   assert.equal(redactIds("Thread thr_child followed auto_loop in proj_local."),
     "Thread [reference] followed [reference] in [reference].");
+});
+
+test("strips parenthesized run-id suffixes and hides bare run IDs in labels", () => {
+  assert.equal(redactIds("Wake: Check Canvas (20261207-135321)"), "Wake: Check Canvas");
+  assert.equal(redactIds("Wake: Check Canvas (20261207-1353"), "Wake: Check Canvas");
+  assert.equal(redactIds("Review (20261207-135300-canvas-designer) pass 2"), "Review pass 2");
+  assert.equal(redactIds("Follow up on 20261207-135300-canvas-designer now"), "Follow up on [reference] now");
+  assert.equal(redactIds("Release (2026) notes, build 20261207"), "Release (2026) notes, build 20261207");
 });

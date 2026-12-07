@@ -4,18 +4,19 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Cloudroom](https://img.shields.io/badge/Cloudroom-Plugin%20Collection-10b981)](https://cloudroom.dev)
 
-Three focused, zero-external-service [Cloudroom](https://cloudroom.dev) plugins for busy multi-project workflows.
+Three focused, zero-external-service [Cloudroom](https://cloudroom.dev) plugins built for juggling 10–15 concurrent AI coding projects without losing track of running agents, loops, or tabs.
 
-![Cloudroom Plugins Suite](./assets/social-preview.png)
+![Cloudroom Plugins Live Demo](./assets/demo.gif)
 
 ## Included Plugins
 
 ### 1. Subagents & Loops (`thread-activity`)
-Monitor and steer a thread's subagents, background loops, and optional external workers from the right sidebar.
-- **Active Now vs. Recent History:** Live runs stay as full cards on top with vivid sky Running and amber Needs Input indicators; finished runs collapse into expandable rows (top 3 expanded by default, configurable `0–10`).
+Cross-workspace mission control for subagents, background loops, and optional external workers in the right sidebar.
+- **This thread · Project · All projects:** Watch a single thread or switch to **All projects** to track every running thread, subagent, loop, and worker across your entire workspace with project pills and a live Fleet Strip (`Needs input · Running · Loops · Projects`).
+- **Active Now vs. Recent History:** Live runs stay as full cards with 1-second ticking runtimes, vivid sky Running and amber Needs Input indicators; finished runs collapse into expandable rows (top 3 expanded by default, configurable `0–10`).
 - **Interactive:** Open split, inline **Message / Steer** input on subagents, Stop, Archive / Restore, Loop Run now / Pause / Resume / Last run, and native LLM provider icons.
-- **Opt-in External Workers:** Off by default (zero filesystem I/O); optionally watch a JSON status folder or preset.
-- Docs: [room-plugin-thread-activity/README.md](./room-plugin-thread-activity/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/thread-activity/v0.3.2)
+- **Opt-in External Workers:** Off by default (zero filesystem I/O); optionally watch a JSON status folder (such as [`agent-crew`](https://github.com/jordnlvr/agent-crew)) or preset.
+- Docs: [room-plugin-thread-activity/README.md](./room-plugin-thread-activity/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/thread-activity/v0.4.0)
 
 ![Subagents & Loops](./room-plugin-thread-activity/assets/screenshot-dark.png)
 
@@ -42,7 +43,7 @@ Automatically order visible sidebar projects by live thread activity without fig
 Install any plugin directly with `room-cli`:
 
 ```sh
-room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.3.2 --plugin thread-activity --tag-prefix thread-activity/
+room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.4.0 --plugin thread-activity --tag-prefix thread-activity/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.3.1 --plugin project-palette --tag-prefix project-palette/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.2.1 --plugin project-autosort --tag-prefix project-autosort/
 ```

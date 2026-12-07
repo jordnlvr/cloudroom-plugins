@@ -114,9 +114,59 @@ export function isRunning(status: ThreadStatus): boolean {
   return status === "active" || status === "starting" || status === "stopping";
 }
 
+type ActivityThread = {
+  projectId: string; archivedAt: number | null; status: ThreadStatus; hasPendingInteraction: boolean;
+};
+
+function isRunningThread(status: ThreadStatus): boolean {
+  return isRunning(status) || status === "pending";
+}
+
+export function isLiveSubagent(thread: ActivityThread): boolean {
+  return thread.archivedAt === null && (thread.hasPendingInteraction || isRunningThread(thread.status));
+}
+
+export function compareActivityThreads(
+  a: ActivityThread & { updatedAt: number },
+  b: ActivityThread & { updatedAt: number },
+): number {
+  return Number(b.archivedAt === null && b.hasPendingInteraction) - Number(a.archivedAt === null && a.hasPendingInteraction) ||
+    Number(isLiveSubagent(b)) - Number(isLiveSubagent(a)) || b.updatedAt - a.updatedAt;
+}
+
+type ActivityLoop = { projectId: string; enabled: boolean; lastRunStatus: string | null };
+
+export function isActiveLoop(loop: ActivityLoop): boolean {
+  return loop.enabled || loop.lastRunStatus === "running";
+}
+
+export function summarizeFleet(
+  threads: readonly ActivityThread[],
+  workers: readonly { projectId?: string | null; state: string }[],
+  loops: readonly ActivityLoop[],
+) {
+  const liveThreads = threads.filter(isLiveSubagent);
+  const liveWorkers = workers.filter(isActiveCrewRun);
+  const activeLoops = loops.filter(isActiveLoop);
+  const needsInputCount = liveThreads.filter((thread) => thread.hasPendingInteraction).length;
+  const runningLoops = activeLoops.filter((loop) => loop.lastRunStatus === "running").length;
+  const projects = new Set([...liveThreads, ...liveWorkers, ...activeLoops].map((item) => item.projectId).filter(Boolean));
+  return {
+    runningCount: liveThreads.length - needsInputCount + liveWorkers.length + runningLoops,
+    needsInputCount,
+    activeLoopsCount: activeLoops.length,
+    activeProjectCount: projects.size,
+  };
+}
+
 export function timestampMs(value: Timestamp): number | null {
   const ms = typeof value === "string" ? Date.parse(value) : value;
   return typeof ms === "number" && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? ms : null;
+}
+
+export function formatElapsed(value: Timestamp, now: number): string | null {
+  const time = timestampMs(value);
+  return time === null ? null : formatDuration(Math.max(0, now - time));
 }
 
 export function formatRelativeTime(value: Timestamp, now = Date.now()): string | null {
@@ -173,5 +223,7 @@ export function isScheduledSoon(loop: { enabled: boolean; nextRunAt?: Timestamp 
 }
 
 export function redactIds(text: string): string {
-  return text.replace(/\b(?:thr|auto|proj)_[a-z0-9_-]+\b/gi, "[reference]");
+  return text.replace(/\s*\(\d{8}-\d{4,6}[^)]*(?:\)|$)/g, "")
+    .replace(/\b\d{8}-\d{6}-[a-z0-9-]+\b/gi, "[reference]")
+    .replace(/\b(?:thr|auto|proj)_[a-z0-9_-]+\b/gi, "[reference]");
 }

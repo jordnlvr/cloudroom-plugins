@@ -2,6 +2,11 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.4.0` — 2026-12-07
+- **Cross-Workspace `All projects` Mission Control:** Switch cleanly between `This thread`, `Project`, and `All projects` to track live threads, subagents, loops, and external workers across all visible projects with project name pills and a 1-click shortcut when the current thread is idle.
+- **Live Fleet Summary Strip & 1-Second Timers:** Compact top summary strip (`Needs input`, `Running`, `Loops`, `Projects`) and live 1-second ticking elapsed timers on active cards.
+- **CLI `--all` Flag:** `room-cli thread-activity show --all [--json]` inspects activity across the entire workspace.
+
 ## `thread-activity/v0.3.2` — 2026-12-07
 - Storefront polish: custom monochrome SVG icon (`./assets/icon.svg`), Dark & Light Store screenshots (`bbMarketplace.screenshots`), search `keywords`, and full package metadata (`author`, `homepage`, `bugs`, `repository`).
 

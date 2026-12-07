@@ -10,23 +10,23 @@ import { Icon, type BuiltinIconName } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
-  formatCrewStatus, formatDuration, formatModel, formatProvider, formatRelativeTime, formatThreadStatus,
-  formatTrigger, isActiveCrewRun, isRunning, isScheduledSoon, mapCrewProviderToCloudroomId, redactIds,
+  formatCrewStatus, formatDuration, formatElapsed, formatModel, formatProvider, formatRelativeTime, formatThreadStatus,
+  formatTrigger, isActiveCrewRun, isActiveLoop, isLiveSubagent, isRunning, isScheduledSoon, mapCrewProviderToCloudroomId, redactIds,
   timestampMs,
 } from "./lib/format";
 import type { ExternalWorkerRun } from "./lib/crew";
-import type { Activity, Loop, Subagent, rpcContract } from "./server";
+import type { Activity, ActivityScope, Loop, Subagent, rpcContract } from "./server";
 
 const TITLE = "Subagents & Loops";
 const CHANGED_TOPIC = "activity-changed";
 
-function useActivity(threadId: string, includeArchivedChildren = false, includePreviews = true) {
+function useActivity(threadId: string, scope: ActivityScope, includeArchivedChildren = false, includePreviews = true) {
   const rpc = useRpc<typeof rpcContract>();
-  const options = useRef({ rpc, includeArchivedChildren });
+  const options = useRef({ rpc, scope, includeArchivedChildren, includePreviews });
   const requestId = useRef(0);
   const mounted = useRef(false);
-  const [snapshot, setSnapshot] = useState<{ includesArchived: boolean; data: Activity } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [snapshot, setSnapshot] = useState<{ scope: ActivityScope; includesArchived: boolean; data: Activity } | null>(null);
+  const [failedScope, setFailedScope] = useState<ActivityScope | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { options.current.rpc = rpc; }, [rpc]);
@@ -34,31 +34,32 @@ function useActivity(threadId: string, includeArchivedChildren = false, includeP
   const refresh = useCallback(async () => {
     if (!mounted.current) return;
     const request = ++requestId.current;
-    const { rpc: client, includeArchivedChildren: includesArchived } = options.current;
+    const { rpc: client, scope, includeArchivedChildren: includesArchived, includePreviews } = options.current;
     setLoading(true);
     try {
-      const data = await client.call("activity_get", { threadId, includeArchivedChildren: includesArchived, includePreviews });
+      const data = await client.call("activity_get", { threadId, scope, includeArchivedChildren: includesArchived, includePreviews });
       if (request !== requestId.current) return;
-      setSnapshot({ includesArchived, data });
-      setFailed(false);
+      setSnapshot({ scope, includesArchived, data });
+      setFailedScope(null);
     } catch {
       if (request !== requestId.current) return;
       setSnapshot(null);
-      setFailed(true);
+      setFailedScope(scope);
     } finally {
       if (request === requestId.current) setLoading(false);
     }
-  }, [threadId, includePreviews]);
+  }, [threadId]);
 
   useEffect(() => {
     mounted.current = true;
-    options.current.includeArchivedChildren = includeArchivedChildren;
+    Object.assign(options.current, { scope, includeArchivedChildren, includePreviews });
+    setFailedScope(null);
     void refresh();
     return () => {
       mounted.current = false;
       requestId.current += 1;
     };
-  }, [includeArchivedChildren, refresh]);
+  }, [scope, includeArchivedChildren, includePreviews, refresh]);
 
   useRealtime(CHANGED_TOPIC, refresh);
   const connection = useRealtimeConnectionState();
@@ -68,7 +69,7 @@ function useActivity(threadId: string, includeArchivedChildren = false, includeP
     previousConnection.current = connection;
   }, [connection, refresh]);
 
-  const data = snapshot?.data ?? null;
+  const data = snapshot?.scope === scope ? snapshot.data : null;
   const awaitingArchived = includeArchivedChildren && snapshot?.includesArchived !== true;
   const shouldPoll = data?.subagents.some(isLiveSubagent) ||
     data?.crewRuns.some(isActiveCrewRun) ||
@@ -88,18 +89,26 @@ function useActivity(threadId: string, includeArchivedChildren = false, includeP
     return () => clearTimeout(timer);
   }, [data, refresh, shouldPoll]);
 
-  return { rpc, data, awaitingArchived, failed, loading, refresh };
+  return {
+    rpc, data, external: snapshot?.data.externalConfig, awaitingArchived, failed: failedScope === scope, loading, refresh,
+  };
+}
+
+function useLiveNow(hasLiveItems: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!hasLiveItems) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [hasLiveItems]);
+  return now;
 }
 
 type ActivityClient = ReturnType<typeof useActivity>["rpc"];
 type CardActions = { rpc: ActivityClient; refresh: () => Promise<void> };
 type ProviderInfo = ReturnType<typeof experimental_useProviders>["providers"][number];
 type CardMetadata = { providers: ReadonlyMap<string, ProviderInfo>; history?: boolean };
-
-function isLiveSubagent(child: Subagent): boolean {
-  return child.archivedAt === null &&
-    (child.hasPendingInteraction || isRunning(child.status) || child.status === "pending");
-}
 
 function useCardAction(refresh: CardActions["refresh"]) {
   const pending = useRef(false);
@@ -154,6 +163,26 @@ function Status({ label, tone }: { label: string; tone?: StatusTone }) {
   );
 }
 
+function MutedPill({ label: rawLabel }: { label?: string | null }) {
+  if (!rawLabel?.trim()) return null;
+  const label = redactIds(rawLabel);
+  return <span title={label}
+    className="max-w-28 truncate rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{label}</span>;
+}
+
+function FleetStrip({ fleet, all }: { fleet: Activity["fleet"]; all: boolean }) {
+  const { needsInputCount, runningCount, activeLoopsCount, activeProjectCount } = fleet;
+  if (!needsInputCount && !runningCount && !activeLoopsCount) return null;
+  return (
+    <div role="group" aria-label="Fleet summary" className="flex flex-wrap items-center gap-1">
+      {needsInputCount > 0 && <Status label={`${needsInputCount} Needs input`} tone="input" />}
+      {runningCount > 0 && <Status label={`${runningCount} Running`} tone="live" />}
+      {activeLoopsCount > 0 && <MutedPill label={`${activeLoopsCount} Loops`} />}
+      {all && activeProjectCount > 0 && <MutedPill label={`${activeProjectCount} Projects`} />}
+    </div>
+  );
+}
+
 function CardFrame({ children, history, live, input }: {
   children: ReactNode; history?: boolean; live?: boolean; input?: boolean;
 }) {
@@ -196,11 +225,13 @@ function ActionButton({ icon, children, ...props }: Pick<
   );
 }
 
-function subagentTitle(child: Subagent): string {
-  return redactIds(child.title?.trim() || child.titleFallback?.trim() || "Untitled subagent");
+function subagentTitle(child: Subagent, workspace: boolean): string {
+  return redactIds(child.title?.trim() || child.titleFallback?.trim() || (workspace ? "Untitled thread" : "Untitled subagent"));
 }
 
-function SubagentCard({ child, rpc, refresh, providers, history }: CardActions & CardMetadata & { child: Subagent }) {
+function SubagentCard({ child, rpc, refresh, providers, history, workspace, now }: CardActions & CardMetadata & {
+  child: Subagent; workspace: boolean; now?: number;
+}) {
   const navigate = useRoomNavigate();
   const sdk = useSdk();
   const { act, busy } = useCardAction(refresh);
@@ -210,14 +241,16 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
   const messageId = useId();
   const running = isRunning(child.status);
   const archived = child.archivedAt !== null;
-  const title = subagentTitle(child);
+  const title = subagentTitle(child, workspace);
+  const label = workspace ? "thread" : "subagent";
+  const duration = running && now !== undefined ? formatElapsed(child.updatedAt, now) : null;
   const openSplit = () => navigate.toThread(child.id, { split: true });
   const input = { threadId: child.id };
   const status = formatThreadStatus(child.status, child.hasPendingInteraction);
   const preview = history && historyPreview?.at === child.updatedAt ? historyPreview.text : child.preview;
 
   useEffect(() => {
-    if (!history) return;
+    if (!history || workspace) return;
     const controller = new AbortController();
     void sdk.threads.output({ threadId: child.id, signal: controller.signal }).then(({ partialOutput, output }) => {
       if (!controller.signal.aborted) {
@@ -226,12 +259,12 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
       }
     }).catch(() => {});
     return () => controller.abort();
-  }, [sdk, child.id, child.updatedAt, history]);
+  }, [sdk, child.id, child.updatedAt, history, workspace]);
 
   return (
     <CardFrame history={history} live={isLiveSubagent(child)} input={child.hasPendingInteraction}>
       {!history && <div className="flex items-start gap-2">
-        <button type="button" onClick={openSplit} title="Open subagent in a split pane"
+        <button type="button" onClick={openSplit} title={`Open ${label} in a split pane`}
           className="min-w-0 flex-1 rounded-sm text-left text-sm font-semibold break-words hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
           {title}
         </button>
@@ -239,6 +272,8 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
       </div>}
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <ProviderBadge providerId={child.providerId} model={child.model} providers={providers} />
+        {!history && <MutedPill label={child.projectName} />}
+        {duration && <span className="tabular-nums">{duration}</span>}
         {child.visibility === "hidden" && <span>· Hidden</span>}
       </div>
       {preview && <p className={cn("break-words text-xs leading-relaxed text-muted-foreground",
@@ -254,19 +289,19 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
         )}
         {!archived && running && (
           <ActionButton icon="CircleX" disabled={busy} onClick={() =>
-            void act(() => rpc.call("subagent_stop", input), "Stop requested", "Couldn’t stop the subagent.")}>
+            void act(() => rpc.call("subagent_stop", input), "Stop requested", `Couldn’t stop the ${label}.`)}>
             Stop
           </ActionButton>
         )}
         {!archived && (child.status === "idle" || child.status === "error") && !child.hasPendingInteraction && (
           <ActionButton icon="Archive" disabled={busy} onClick={() =>
-            void act(() => rpc.call("subagent_archive", input), "Subagent archived", "Couldn’t archive the subagent.")}>
+            void act(() => rpc.call("subagent_archive", input), "Thread archived", `Couldn’t archive the ${label}.`)}>
             Archive
           </ActionButton>
         )}
         {archived && (
           <ActionButton icon="ArchiveRestore" disabled={busy} onClick={() =>
-            void act(() => rpc.call("subagent_unarchive", input), "Subagent restored", "Couldn’t restore the subagent.")}>
+            void act(() => rpc.call("subagent_unarchive", input), "Thread restored", `Couldn’t restore the ${label}.`)}>
             Restore
           </ActionButton>
         )}
@@ -279,9 +314,9 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
             await rpc.call("subagent_send", { ...input, text: message });
             setMessage("");
             setShowMessage(false);
-          }, "Sent to subagent", "Couldn’t send the message.");
+          }, `Sent to ${label}`, "Couldn’t send the message.");
         }}>
-          <Input type="text" aria-label="Message to subagent" placeholder="Message…" value={message}
+          <Input type="text" aria-label={`Message to ${label}`} placeholder="Message…" value={message}
             autoFocus maxLength={4000} disabled={busy} onChange={(event) => setMessage(event.target.value)}
             className="h-7 min-w-0 px-2 text-xs" />
           <Button type="submit" variant="secondary" size="sm" className="h-7 px-2 text-xs"
@@ -292,14 +327,12 @@ function SubagentCard({ child, rpc, refresh, providers, history }: CardActions &
   );
 }
 
-function WorkerCard({ run, providers, history, openArtifact }: CardMetadata & {
-  run: ExternalWorkerRun; openArtifact: (path: string) => Promise<void>;
+function WorkerCard({ run, providers, history, now, openArtifact }: CardMetadata & {
+  run: ExternalWorkerRun; now?: number; openArtifact: (path: string) => Promise<void>;
 }) {
   const active = isActiveCrewRun(run);
   const status = formatCrewStatus(run.state, run.outcome);
-  const startedAt = timestampMs(run.startedAt);
-  const elapsed = active && startedAt !== null ? Math.max(0, Date.now() - startedAt) : run.durationMs;
-  const duration = formatDuration(elapsed);
+  const duration = active && now !== undefined ? formatElapsed(run.startedAt ?? run.updatedAt, now) : formatDuration(run.durationMs);
   const { reportPath, diffPath } = run;
 
   return (
@@ -310,6 +343,7 @@ function WorkerCard({ run, providers, history, openArtifact }: CardMetadata & {
       </div>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
         {run.name && <span>{redactIds(run.name)}</span>}
+        {!history && <MutedPill label={run.projectName} />}
         {run.provider ? (
           <ProviderBadge providerId={mapCrewProviderToCloudroomId(run.provider)} model={run.model} providers={providers} />
         ) : run.model && <span>{redactIds(formatModel(run.model))}</span>}
@@ -348,7 +382,7 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
   const { mode, providerId, model } = loop.execution;
   const input = { projectId: loop.projectId, automationId: loop.id };
   const lastRun = loop.lastRunThreadId === threadId ? null : loop.lastRunThreadId;
-  const live = loop.enabled || loop.lastRunStatus === "running";
+  const live = isActiveLoop(loop);
 
   return (
     <CardFrame history={history} live={live}>
@@ -367,6 +401,7 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
         {mode === "agent" && providerId ? <ProviderBadge providerId={providerId} model={model} providers={providers} />
           : <span>{mode === "script" ? "Script" : model ? redactIds(formatModel(model)) : "Agent"}</span>}
         <span>{loop.runCount} {loop.runCount === 1 ? "run" : "runs"}</span>
+        {!history && <MutedPill label={loop.projectName} />}
         {timestampMs(loop.lastRunAt) !== null && <span>Last run <RelativeTime value={loop.lastRunAt} /></span>}
       </div>
       {loop.lastError?.trim() && (
@@ -417,11 +452,11 @@ type View = "all" | "subagents" | "workers" | "loops";
 
 type HistoryItem = {
   key: string;
-  title: string; icon: ReactNode; status: string; byline?: string | null;
+  title: string; icon: ReactNode; status: string; byline?: string | null; projectName?: string | null;
   at: string | number | null; children: ReactNode;
 };
 
-function HistoryRow({ title, icon, status, byline, at, children, expanded, onToggle }: Omit<HistoryItem, "key"> & {
+function HistoryRow({ title, icon, status, byline, projectName, at, children, expanded, onToggle }: Omit<HistoryItem, "key"> & {
   expanded: boolean; onToggle: () => void;
 }) {
   const detailsId = useId();
@@ -433,8 +468,9 @@ function HistoryRow({ title, icon, status, byline, at, children, expanded, onTog
         {icon}
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{title}</span>
         <span className="flex max-w-[58%] shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+          <MutedPill label={projectName} />
           <Status label={status} tone={statusTone(status)} />
-          {byline && <span className="truncate">· {byline}</span>}
+          {byline && !projectName && <span className="truncate">· {byline}</span>}
           {at !== null && <span className="shrink-0">· <RelativeTime value={at} /></span>}
         </span>
         <Icon name={expanded ? "ChevronDown" : "ChevronRight"} className="size-3 shrink-0 text-muted-foreground" />
@@ -455,7 +491,7 @@ function HistoryIcon({ providerId, icon, providers }: {
 
 function ActivityPanelContent({ threadId }: { threadId: string }) {
   const [selected, setSelected] = useState<View>("all");
-  const [scope, setScope] = useState<"thread" | "project">("thread");
+  const [scope, setScope] = useState<ActivityScope>("thread");
   const [showArchived, setShowArchived] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
@@ -463,7 +499,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
   const expandedHistoryCount = typeof configuredCount === "number" && Number.isFinite(configuredCount)
     ? Math.min(10, Math.max(0, Math.trunc(configuredCount))) : 3;
   const historyLimit = Math.max(8, expandedHistoryCount + 3);
-  const { rpc, data, awaitingArchived, failed, loading, refresh } = useActivity(threadId, showArchived);
+  const { rpc, data, external, awaitingArchived, failed, loading, refresh } = useActivity(threadId, scope, showArchived);
   const { providers } = experimental_useProviders();
   const providerMap = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers]);
   const cardProps = { rpc, refresh, providers: providerMap };
@@ -484,28 +520,32 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
     }
   }
 
-  const external = data?.externalConfig;
+  const workspace = scope === "all";
   const view = selected === "workers" && !external?.enabled ? "all" : selected;
   const showSubagents = view === "all" || view === "subagents";
   const showWorkers = external?.enabled && (view === "all" || view === "workers");
   const showLoops = view === "all" || view === "loops";
-  const matchesScope = (item: { scope: "thread" | "project" }) => scope === "project" || item.scope === "thread";
   const children = data?.subagents.filter((child) => showArchived || child.archivedAt === null) ?? [];
-  const workers = external?.enabled ? data?.crewRuns.filter(matchesScope) ?? [] : [];
-  const loops = data?.loops.filter(matchesScope) ?? [];
+  const workers = data?.crewRuns ?? [];
+  const loops = data?.loops ?? [];
+  const now = useLiveNow(
+    (showSubagents && children.some(isLiveSubagent)) ||
+    (!!showWorkers && workers.some(isActiveCrewRun)) ||
+    (showLoops && loops.some(isActiveLoop)),
+  );
   const active: ReactNode[] = [];
   const history: HistoryItem[] = [];
 
   if (showSubagents) for (const child of children) {
     const key = "subagent-" + child.id;
     if (isLiveSubagent(child)) {
-      active.push(<SubagentCard key={key} child={child} {...cardProps} />);
+      active.push(<SubagentCard key={key} child={child} workspace={workspace} now={now} {...cardProps} />);
     } else {
       history.push({
-        key, at: child.updatedAt, title: subagentTitle(child),
+        key, at: child.updatedAt, title: subagentTitle(child, workspace), projectName: child.projectName,
         status: child.archivedAt === null || child.status === "error" ? formatThreadStatus(child.status) : "Archived",
         icon: <HistoryIcon providerId={child.providerId} icon="Bot" providers={providerMap} />,
-        children: <SubagentCard child={child} history {...cardProps} />,
+        children: <SubagentCard child={child} workspace={workspace} history {...cardProps} />,
       });
     }
   }
@@ -513,11 +553,11 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
   if (showWorkers) for (const run of workers) {
     const key = "worker-" + run.id;
     if (isActiveCrewRun(run)) {
-      active.push(<WorkerCard key={key} run={run} providers={providerMap} openArtifact={openArtifact} />);
+      active.push(<WorkerCard key={key} run={run} providers={providerMap} now={now} openArtifact={openArtifact} />);
     } else {
       const byline = [run.name ? redactIds(run.name) : null, formatDuration(run.durationMs)].filter(Boolean).join(" · ");
       history.push({
-        key, at: run.updatedAt, title: run.title, byline,
+        key, at: run.updatedAt, title: run.title, byline, projectName: run.projectName,
         status: formatCrewStatus(run.state, run.outcome),
         icon: <HistoryIcon providerId={run.provider && mapCrewProviderToCloudroomId(run.provider)}
           icon="Workflow" providers={providerMap} />,
@@ -527,12 +567,13 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
   }
 
   if (showLoops) for (const loop of loops) {
-    const key = "loop-" + loop.id;
-    if (!loop.isCompletedOneShot) {
+    const key = `loop-${loop.projectId}-${loop.id}`;
+    if (isActiveLoop(loop) || !loop.isCompletedOneShot) {
       active.push(<LoopCard key={key} loop={loop} threadId={threadId} {...cardProps} />);
     } else {
       history.push({
-        key, at: timestampMs(loop.lastRunAt ?? loop.updatedAt), title: redactIds(loop.name), status: loopStatus(loop),
+        key, at: timestampMs(loop.lastRunAt ?? loop.updatedAt), title: redactIds(loop.name),
+        status: loopStatus(loop), projectName: loop.projectName,
         icon: <HistoryIcon providerId={loop.execution.mode === "agent" ? loop.execution.providerId : null}
           icon="Repeat" providers={providerMap} />,
         children: <LoopCard loop={loop} threadId={threadId} history {...cardProps} />,
@@ -549,10 +590,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
     showWorkers && (data?.crewWarning ?? (data?.crewCoverage === "partial" ? "Some external runs may be missing." : null)),
     showLoops && data?.loopsWarning,
   ].filter((warning): warning is string => typeof warning === "string" && warning.length > 0);
-  const suggestProject = scope === "thread" && empty && (
-    (showWorkers && data?.crewRuns.some((run) => run.scope === "project" && isActiveCrewRun(run))) ||
-    (showLoops && data?.loops.some((loop) => loop.scope === "project" && loop.enabled))
-  );
+  const workspaceLiveCount = scope === "thread" ? data?.fleet.workspaceLiveCount ?? 0 : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
@@ -560,22 +598,23 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
         <div role="group" aria-label="Filter activity" className="flex w-fit max-w-full items-center gap-0.5 rounded-md bg-muted p-0.5">
           <Segment pressed={view === "all"} onClick={() => setSelected("all")}>All</Segment>
           <Segment pressed={view === "subagents"} onClick={() => setSelected("subagents")}>
-            Subagents{data && !data.subagentsWarning && " (" + children.length + ")"}
+            {workspace ? "Threads" : "Subagents"}{data && !data.subagentsWarning && " (" + children.length + ")"}
           </Segment>
           {external?.enabled && <Segment pressed={view === "workers"} onClick={() => setSelected("workers")} truncate>
             <span className="min-w-0 truncate" title={external.label}>{external.label}</span>
-            {data?.crewCoverage !== "unavailable" && <span className="shrink-0">({workers.length})</span>}
+            {data && data.crewCoverage !== "unavailable" && <span className="shrink-0">({workers.length})</span>}
           </Segment>}
           <Segment pressed={view === "loops"} onClick={() => setSelected("loops")}>
             Loops{data && !data.loopsWarning && " (" + loops.length + ")"}
           </Segment>
         </div>
-        <div className="flex items-center gap-1">
-          {(showLoops || showWorkers) && <div role="group" aria-label="Activity scope"
+        <div className="flex flex-wrap items-center gap-1">
+          <div role="group" aria-label="Activity scope"
             className="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
             <Segment pressed={scope === "thread"} onClick={() => setScope("thread")}>This thread</Segment>
             <Segment pressed={scope === "project"} onClick={() => setScope("project")}>Project</Segment>
-          </div>}
+            <Segment pressed={workspace} onClick={() => setScope("all")}>All projects</Segment>
+          </div>
           <div className="ml-auto flex items-center gap-0.5">
             {showSubagents && <Segment pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>Archived</Segment>}
             <Button type="button" variant="ghost" size="icon" className="size-7"
@@ -586,15 +625,16 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 py-2">
+        {data && <FleetStrip fleet={data.fleet} all={workspace} />}
         {failed && <p role="alert" className="text-xs text-destructive">Activity couldn’t load. Use Refresh to try again.</p>}
         {!data && !failed && <p role="status" className="text-xs text-muted-foreground">Loading activity…</p>}
         {warnings.map((warning) => <p key={warning} role="status" className="text-xs text-muted-foreground">{warning}</p>)}
-        {data && showArchivedLoading && <p role="status" className="text-xs text-muted-foreground">Loading archived subagents…</p>}
-        {suggestProject && <button type="button" onClick={() => setScope("project")}
+        {data && showArchivedLoading && <p role="status" className="text-xs text-muted-foreground">Loading archived {workspace ? "threads" : "subagents"}…</p>}
+        {workspaceLiveCount > 0 && <button type="button" onClick={() => setScope("all")}
           className="rounded-sm text-left text-xs font-medium text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-          There’s active work in this project. View project activity
+          {workspaceLiveCount} active across other projects · View All projects
         </button>}
-        {data && empty && !warnings.length && !suggestProject && !showArchivedLoading &&
+        {data && empty && !warnings.length && !workspaceLiveCount && !showArchivedLoading &&
           <p className="text-xs text-muted-foreground">No activity in this view.</p>}
         {active.length > 0 && <section aria-label="Active Now" className="space-y-1.5">
           <h3 className="text-xs font-semibold">Active Now</h3>
@@ -625,10 +665,10 @@ function ActivityPanel({ threadId }: PluginThreadPanelProps) {
 
 function ActivityHeaderContent({ threadId, isCompactViewport }: PluginThreadHeaderActionProps) {
   const navigate = useRoomNavigate();
-  const { data } = useActivity(threadId, false, false);
+  const { data } = useActivity(threadId, "thread", false, false);
   const open = data?.subagents.filter(isLiveSubagent) ?? [];
-  const activeCrew = data?.crewRuns.filter((run) => run.scope === "thread" && isActiveCrewRun(run)) ?? [];
-  const loops = data?.loops.filter((loop) => loop.scope === "thread" && (loop.enabled || loop.lastRunStatus === "running")) ?? [];
+  const activeCrew = data?.crewRuns.filter(isActiveCrewRun) ?? [];
+  const loops = data?.loops.filter(isActiveLoop) ?? [];
   const needsInput = open.some((child) => child.hasPendingInteraction);
   const pulsing = open.length > 0 || activeCrew.length > 0 || loops.some((loop) => loop.lastRunStatus === "running");
   const count = open.length + activeCrew.length + loops.length;
