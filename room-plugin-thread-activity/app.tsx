@@ -145,7 +145,7 @@ function statusTone(status: string): StatusTone | undefined {
 
 function LiveDot({ input = false }: { input?: boolean }) {
   return <span aria-hidden="true" className={cn(
-    "size-1.5 shrink-0 rounded-full motion-safe:animate-pulse", input ? "bg-amber-500" : "bg-sky-500",
+    "size-1.5 shrink-0 rounded-full motion-safe:animate-pulse", input ? "bg-amber-500" : "bg-primary",
   )} />;
 }
 
@@ -153,12 +153,13 @@ function Status({ label, tone }: { label: string; tone?: StatusTone }) {
   if (!tone) return <span className="shrink-0 text-[11px] text-muted-foreground">{label}</span>;
   return (
     <span className={cn(
-      "inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium leading-tight",
-      tone === "live" && "border-sky-500/35 bg-sky-500/15 text-foreground",
-      (tone === "wait" || tone === "partial") && "border-amber-500/35 bg-amber-500/15 text-foreground",
-      tone === "failed" && "border-destructive/30 bg-destructive/10 text-destructive",
+      "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight",
+      tone === "live" && "border-border bg-background text-foreground",
+      (tone === "wait" || tone === "partial") && "border-amber-500/45 bg-background text-foreground",
+      tone === "failed" && "border-destructive/40 bg-destructive/10 text-destructive",
     )}>
       {(tone === "live" || tone === "wait") && <LiveDot input={tone === "wait"} />}
+      {tone === "partial" && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
       {label}
     </span>
   );
@@ -178,22 +179,13 @@ function FleetStrip({ fleet, all }: { fleet: Activity["fleet"]; all: boolean }) 
     <div role="group" aria-label="Fleet summary" className="flex flex-wrap items-center gap-1">
       {needsInputCount > 0 && <Status label={`${needsInputCount} Needs input`} tone="wait" />}
       {runningCount > 0 && <Status label={`${runningCount} Running`} tone="live" />}
-      {activeLoopsCount > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium leading-tight text-foreground">
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-        {activeLoopsCount} {activeLoopsCount === 1 ? "Loop" : "Loops"}
-      </span>}
+      {activeLoopsCount > 0 && <MutedPill label={`${activeLoopsCount} ${activeLoopsCount === 1 ? "Loop" : "Loops"}`} />}
       {all && activeProjectCount > 0 && <MutedPill label={`${activeProjectCount} ${activeProjectCount === 1 ? "Project" : "Projects"}`} />}
     </div>
   );
 }
 
 type Category = "subagent" | "worker" | "loop";
-
-const CATEGORY_TILE: Record<Category, string> = {
-  subagent: "border border-sky-500/30 bg-sky-500/15 text-foreground",
-  worker: "border border-violet-500/30 bg-violet-500/15 text-foreground",
-  loop: "border border-emerald-500/30 bg-emerald-500/15 text-foreground",
-};
 
 const CATEGORY_ICON: Record<Category, BuiltinIconName> = { subagent: "Bot", worker: "Workflow", loop: "Repeat" };
 
@@ -203,8 +195,8 @@ function CardFrame({ children, history, category, input }: {
   if (history) return <div className="space-y-2">{children}</div>;
   return (
     <li className={cn("flex gap-2.5 rounded-[10px] border bg-card p-3 shadow-sm",
-      input ? "border-amber-500/35" : "border-border")}>
-      <span aria-hidden="true" className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", CATEGORY_TILE[category])}>
+      input ? "border-amber-500/50" : "border-border")}>
+      <span aria-hidden="true" className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-muted/60 text-foreground">
         <Icon name={CATEGORY_ICON[category]} className="size-4" />
       </span>
       <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
@@ -456,18 +448,8 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
   );
 }
 
-const FILTER_ACTIVE = {
-  // text-foreground follows Cloudroom's active theme regardless of OS prefers-color-scheme, avoiding mixed-theme contrast drops.
-  all: "border-primary/35 bg-primary/15 text-foreground",
-  subagents: "border-sky-500/35 bg-sky-500/15 text-foreground",
-  workers: "border-violet-500/35 bg-violet-500/15 text-foreground",
-  loops: "border-emerald-500/35 bg-emerald-500/15 text-foreground",
-} as const;
-
 // Kept outside cn(): tailwind-merge drops `focus-visible:outline` when `focus-visible:outline-2` follows it.
 const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
-
-const FILTER_DOT = { subagents: "bg-sky-500", workers: "bg-violet-500", loops: "bg-emerald-500" } as const;
 
 function FilterTab({ view, label, count, pressed, onClick, truncate }: {
   view: View; label: string; count?: number | null; pressed: boolean; onClick: () => void; truncate?: boolean;
@@ -475,13 +457,12 @@ function FilterTab({ view, label, count, pressed, onClick, truncate }: {
   return (
     <button type="button" aria-pressed={pressed} onClick={onClick}
       className={FOCUS_RING + " " + cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-        pressed ? cn(FILTER_ACTIVE[view], "font-semibold")
+        pressed ? "border-primary bg-primary font-semibold text-primary-foreground shadow-xs"
           : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
       <span className={truncate ? "max-w-[9rem] truncate" : "whitespace-nowrap"} title={truncate ? label : undefined}>{label}</span>
-      {view !== "all" && <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
-        <span aria-hidden="true" className={cn("size-1.5 rounded-full", FILTER_DOT[view])} />
-        {count}
-      </span>}
+      {view !== "all" && count != null && (
+        <span className={cn("shrink-0 tabular-nums text-[11px]", pressed ? "opacity-80" : "text-muted-foreground")}>{count}</span>
+      )}
     </button>
   );
 }
@@ -513,7 +494,7 @@ function HistoryRow({ title, category, providerId, providers, status, byline, pr
       <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
         onClick={onToggle} title={title}
         className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-        <span aria-hidden="true" className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-md", CATEGORY_TILE[category])}>
+        <span aria-hidden="true" className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-border bg-background text-foreground">
           {providerId ? <ProviderIcon providerKind="agent" provider={providers.get(providerId) ?? { id: providerId }}
             className="size-3.5 shrink-0" />
             : <Icon name={CATEGORY_ICON[category]} className="size-3.5 shrink-0" />}
@@ -700,15 +681,18 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
           {!data && !failed && <p role="status" className="text-xs text-muted-foreground">Loading activity…</p>}
           {data && showArchivedLoading && <p role="status" className="text-xs text-muted-foreground">Loading archived {workspace ? "threads" : "subagents"}…</p>}
           {workspaceLiveCount > 0 && <button type="button" onClick={() => setScope("all")}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-primary/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-            <span className="min-w-0">{workspaceLiveCount} active across other projects</span>
-            <span className="inline-flex shrink-0 items-center gap-0.5">View All projects<Icon name="ChevronRight" className="size-3" /></span>
+            className={FOCUS_RING + " flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-2 text-left text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-accent"}>
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <LiveDot />
+              <span className="truncate">{workspaceLiveCount} active across other projects</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground">View All projects<Icon name="ChevronRight" className="size-3" /></span>
           </button>}
           {showEmpty && <p className="text-xs text-muted-foreground">No activity in this view.</p>}
         </div>}
         {active.length > 0 && <section aria-label="Active now" className="px-3 pt-3 pb-5">
           <div className="mb-2.5">
-            <SectionHeader icon="Zap" title="Active now" badgeClass="border border-sky-500/30 bg-sky-500/15 text-foreground">
+            <SectionHeader icon="Zap" title="Active now" badgeClass="border border-primary bg-primary text-primary-foreground">
               <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium tabular-nums text-foreground">
                 <LiveDot />{active.length} live
               </span>

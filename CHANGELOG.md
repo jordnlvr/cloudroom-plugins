@@ -2,6 +2,10 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.4.2` — 2026-12-07
+- **First-class Cloudroom theme integration:** Replaced muddy translucent primary washes and multi-color icon boxes with Cloudroom’s exact solid `bg-primary` / `text-primary-foreground` accent on active filter pills, the `Active now` badge, and live pulsing dots—matching the active Cloudroom theme cleanly across Dark, Light, and custom palettes.
+- **Neutral rounded LLM icon tiles:** History rows and active cards use crisp monochrome rounded squares around real LLM provider icons (`border-border bg-background`) while keeping amber/destructive reserved strictly for waiting (`Needs input`, `Pending`, `Partial`) and error states.
+
 ## `thread-activity/v0.4.1` — 2026-12-07
 - **Colour-coded category lanes:** Filter pills carry their own colour (All primary, Subagents/Threads sky, external workers violet, Loops emerald) with a dot and plain count, and active cards lead with a matching category tile.
 - **Recent history band:** History sits in a full-bleed muted band with two-line rows (title and time, then status, project and byline) and the real LLM provider icon in each row’s tile.
