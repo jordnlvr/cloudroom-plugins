@@ -60,6 +60,7 @@ jobs:
           - room-plugin-thread-activity
           - room-plugin-project-palette
           - room-plugin-project-autosort
+          - room-plugin-dispatch
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

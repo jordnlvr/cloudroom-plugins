@@ -2,6 +2,11 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `dispatch/v0.1.0` — 2026-12-08
+- **Dispatch (`room-plugin-dispatch`):** Initial public release of in-window Control-Room Tally attention slips for Cloudroom.
+- **Theme-adaptive UI:** Brushed anodized chassis, glass severity lamp (`Needs input`, `Done`, `Failed`, `Info`), mechanical counter steppers, recessed switches (`Open thread ↵`, `Snooze S`, `Clear Space`), Esc-to-pill collapse, sidebar footer drawer, optional soft 2-note chime, and non-overlapping overlay positioning derived from live Cloudroom semantic CSS variables.
+- **Automation & Agent Native:** Persistent KV slip desk, automatic lifecycle triggers (`interaction.pending`, `thread.failed`, watched and loop `thread.idle`, archive/delete cleanup), `room-cli dispatch` (`send`, `list`, `clear`, `watch`, `mute`), `dispatch_notify` agent tool, and bundled agent skill.
+
 ## `thread-activity/v0.4.4` — 2026-12-07
 - **Spacing polish:** Added bottom padding (`pb-3.5`) under the top notice/cross-project banner when `Active now` is empty and balanced top padding (`pt-3.5`) on `Recent history` so the `View All projects` card never sits flush against the history divider.
 
