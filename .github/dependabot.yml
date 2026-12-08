@@ -16,3 +16,11 @@ updates:
     directory: "/room-plugin-project-autosort"
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: "/room-plugin-dispatch"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: "/room-plugin-quick-macros"
+    schedule:
+      interval: weekly

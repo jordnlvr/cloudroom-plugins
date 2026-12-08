@@ -2,6 +2,12 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `quick-macros/v0.1.0` — 2026-12-08
+- **Quick Macros (`room-plugin-quick-macros`):** Initial public release of the zero-shift `!` command deck, hover quick-fire ribbon, live trigger autocomplete, custom hover descriptions, and 1-click send synced with Cloudroom Snippets.
+- **Zero-shift floating overlay:** Anchors both the Hover Quick-Fire Ribbon and Full Command Deck in `experimental_appOverlay` directly above the `! Macros` composer button with a 10px transparent hover bridge, live fuzzy filtering, usage ranking, and inline Create / Edit sheets.
+- **Custom descriptions & Starter Pack:** Stores per-macro short hover notes in plugin KV with clean auto-summary fallback, plus an optional 1-click 5-macro Starter Pack (`!review`, `!ship`, `!plain`, `!plan`, `!fix`) that never overwrites existing user snippets.
+- **Settings Studio, CLI & Bundled Skill:** First-class `settingsSection` manager for macros and preferences (`!` / `;` / `::` trigger prefix, hover ribbon toggle, auto-open toggle, insert-vs-instant-send default), `room-cli quick-macros` (`status`, `describe`, `starter-pack`), and bundled `skills/quick-macros/SKILL.md`.
+
 ## `dispatch/v0.1.1` — 2026-12-08
 - **Sidebar footer icon fix:** Switched the sidebar footer registration icon from `"Bell"` (which fell back to Cloudroom's default lightning-bolt glyph) to the registered `"BellDot"` host icon.
 

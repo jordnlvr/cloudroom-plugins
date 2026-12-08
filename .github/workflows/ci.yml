@@ -61,6 +61,7 @@ jobs:
           - room-plugin-project-palette
           - room-plugin-project-autosort
           - room-plugin-dispatch
+          - room-plugin-quick-macros
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

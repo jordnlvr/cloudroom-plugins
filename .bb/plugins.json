@@ -18,6 +18,10 @@
     {
       "name": "dispatch",
       "source": "./room-plugin-dispatch"
+    },
+    {
+      "name": "quick-macros",
+      "source": "./room-plugin-quick-macros"
     }
   ]
 }

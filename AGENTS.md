@@ -8,6 +8,8 @@ This repository hosts Kelly Seale's Cloudroom plugins, published publicly at `ht
 - `room-plugin-thread-activity/` — **Subagents & Loops** (`id: thread-activity`).
 - `room-plugin-project-palette/` — **Project Palette** (`id: project-palette`).
 - `room-plugin-project-autosort/` — **Project Autosort** (`id: project-autosort`).
+- `room-plugin-dispatch/` — **Dispatch** (`id: dispatch`).
+- `room-plugin-quick-macros/` — **Quick Macros** (`id: quick-macros`).
 - `HANDOFF.md` and `docs/` — local-only private notes (gitignored; never force-add or commit).
 
 ## Coding & SDK Rules

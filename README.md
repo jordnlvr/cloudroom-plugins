@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Cloudroom](https://img.shields.io/badge/Cloudroom-Plugin%20Collection-10b981)](https://cloudroom.dev)
 
-Four focused, zero-external-service [Cloudroom](https://cloudroom.dev) plugins built for juggling 10–15 concurrent AI coding projects without losing track of running agents, loops, alerts, or tabs.
+Five focused, zero-external-service [Cloudroom](https://cloudroom.dev) plugins built for juggling 10–15 concurrent AI coding projects without losing track of running agents, loops, alerts, prompts, or tabs.
 
 ![Cloudroom Plugins Live Demo](./assets/demo.gif)
 
@@ -47,6 +47,15 @@ High-signal, in-window Control-Room Tally notifications for watched threads, fin
 
 ![Dispatch](./room-plugin-dispatch/assets/screenshot-dark.png)
 
+### 5. Quick Macros (`quick-macros`)
+Zero-shift `!` command deck, hover quick-fire ribbon, live trigger autocomplete, custom hover descriptions, and 1-click send synced with Cloudroom Snippets.
+- **Zero-shift floating overlay:** Hover `! Macros` in any composer for a Quick-Fire Ribbon of keycap chips with instant hover notes, or click / type `!` (or `;` / `::`) to open the floating Studio Command Deck right above the button—never clipping or shifting the toolbar.
+- **Custom hover descriptions & Starter Pack:** Write crisp per-macro hover summaries (with automatic fallback) inline or in Settings, and optionally load 5 generic starter macros (`!review`, `!ship`, `!plain`, `!plan`, `!fix`) in one click without ever overwriting existing snippets.
+- **First-class Settings & Agent Skill:** Manage macros, pins, trigger prefix, hover ribbon, autocomplete, and insert-vs-instant-send default right inside Cloudroom Settings, plus a bundled agent skill for `room-cli quick-macros` and `room-cli snippets`.
+- Docs: [room-plugin-quick-macros/README.md](./room-plugin-quick-macros/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/quick-macros/v0.1.0)
+
+![Quick Macros](./room-plugin-quick-macros/assets/screenshot-dark.png)
+
 ## Install
 
 Install any plugin directly with `room-cli`:
@@ -56,6 +65,7 @@ room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.3.1 --plugin project-palette --tag-prefix project-palette/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.2.1 --plugin project-autosort --tag-prefix project-autosort/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.1.1 --plugin dispatch --tag-prefix dispatch/
+room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.1.0 --plugin quick-macros --tag-prefix quick-macros/
 ```
 
 ## Contributing & Adding Plugins

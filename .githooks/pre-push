@@ -2,7 +2,7 @@
 set -euo pipefail
 
 echo "[pre-push] Checking TypeScript and tests across all plugins..."
-for dir in room-plugin-thread-activity room-plugin-project-palette room-plugin-project-autosort; do
+for dir in room-plugin-thread-activity room-plugin-project-palette room-plugin-project-autosort room-plugin-dispatch room-plugin-quick-macros; do
   echo "  -> $dir"
   (
     cd "$dir"

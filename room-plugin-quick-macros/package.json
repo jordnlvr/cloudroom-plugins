@@ -1,0 +1,65 @@
+{
+  "name": "room-plugin-quick-macros",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "author": {
+    "name": "Kelly Seale",
+    "url": "https://github.com/jordnlvr"
+  },
+  "homepage": "https://github.com/jordnlvr/cloudroom-plugins/tree/main/room-plugin-quick-macros#readme",
+  "bugs": {
+    "url": "https://github.com/jordnlvr/cloudroom-plugins/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jordnlvr/cloudroom-plugins.git",
+    "directory": "room-plugin-quick-macros"
+  },
+  "keywords": [
+    "cloudroom-plugin",
+    "macros",
+    "snippets",
+    "composer",
+    "autocomplete",
+    "shortcuts",
+    "prompts",
+    "productivity"
+  ],
+  "bbMarketplace": {
+    "category": "thread-content",
+    "screenshots": [
+      "./assets/screenshot-dark.png",
+      "./assets/screenshot-light.png"
+    ]
+  },
+  "engines": {
+    "room": ">=193.0",
+    "roomPluginSdk": ">=0.6.58"
+  },
+  "room": {
+    "name": "Quick Macros",
+    "description": "Zero-shift ! command deck, hover quick-fire ribbon, live trigger autocomplete, custom descriptions, and 1-click send synced with Cloudroom Snippets.",
+    "branding": {
+      "icon": "./assets/icon.svg"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "skills": [
+      "skills"
+    ]
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@cloudroom-dev/plugin-sdk": "0.6.58",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "better-sqlite3": "^12.0.0",
+    "cron-parser": "^5.5.0",
+    "hono": "^4.11.9",
+    "typescript": "^5.7.0"
+  }
+}
