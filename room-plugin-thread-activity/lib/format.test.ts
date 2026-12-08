@@ -3,7 +3,8 @@ import { test } from "node:test";
 import {
   compareActivityThreads, extractCrewHeadline, extractCrewSummary, formatCrewStatus, formatDuration, formatElapsed,
   formatModel, formatProvider, formatRelativeTime, formatThreadStatus, formatTrigger, isActiveCrewRun, isCompletedOneShot,
-  isLiveSubagent, isScheduledSoon, loopScope, mapCrewProviderToCloudroomId, redactIds, summarizeFleet, type ThreadStatus,
+  isLiveSubagent, isScheduledSoon, loopScope, mapCrewProviderToCloudroomId, parseAutoOpenMode, redactIds, rememberAutoOpenedThread,
+  shouldAutoOpenPanel, summarizeFleet, type ThreadStatus,
 } from "./format.ts";
 
 test("formats known providers and normalizes other provider and model names", () => {
@@ -54,7 +55,7 @@ test("extracts an explicit headline from the task while discarding role and dire
   const task = ["You are **Rex**, a reviewer.", "## Crew assignment for Rex", "### Target Directory",
     "`C:/work`", "# Task: **Review** `thr_child` in v0.3.0. Verify the diff."].join("\n");
   const headline = extractCrewHeadline(task, "Rex");
-  assert.equal(headline, "Review [reference] in v0.3.0.");
+  assert.equal(headline, "Review in v0.3.0.");
   assert.equal(extractCrewSummary(task, headline), "Verify the diff.");
   assert.equal(extractCrewHeadline("# Task\n## **Ship** the [new UI](https://example.com).", "Rex"), "Ship the new UI.");
   assert.equal(extractCrewHeadline("Use #42 in the C# example", "Rex"), "Use #42 in the C# example");
@@ -70,7 +71,8 @@ test("caps headlines and redacted summaries and omits duplicate details", () => 
   const summary = extractCrewSummary(task, headline);
   assert.equal(headline, title.slice(0, 90));
   assert.ok(summary);
-  assert.ok(summary.startsWith("Compare [reference], [reference], and [reference]. "));
+  assert.ok(summary.startsWith("Compare. x"));
+  assert.doesNotMatch(summary, /\[reference\]|\d{9}|2bcfee16|builder/);
   assert.equal(summary.length, 160);
   assert.equal(extractCrewSummary("# Fix the panel\n**Fix the panel.**", "Fix the panel"), null);
   assert.equal(extractCrewSummary(undefined, "Fix the panel"), null);
@@ -175,13 +177,67 @@ test("labels triggers and hides opaque references appearing in human-facing fiel
   assert.equal(formatTrigger({ triggerType: "once" }), "One-shot wake");
   assert.equal(formatTrigger({ triggerType: "webhook" }), "Webhook");
   assert.equal(redactIds("Thread thr_child followed auto_loop in proj_local."),
-    "Thread [reference] followed [reference] in [reference].");
+    "Thread followed in.");
 });
 
 test("strips parenthesized run-id suffixes and hides bare run IDs in labels", () => {
   assert.equal(redactIds("Wake: Check Canvas (20261207-135321)"), "Wake: Check Canvas");
   assert.equal(redactIds("Wake: Check Canvas (20261207-1353"), "Wake: Check Canvas");
   assert.equal(redactIds("Review (20261207-135300-canvas-designer) pass 2"), "Review pass 2");
-  assert.equal(redactIds("Follow up on 20261207-135300-canvas-designer now"), "Follow up on [reference] now");
+  assert.equal(redactIds("Follow up on 20261207-135300-canvas-designer now"), "Follow up on now");
   assert.equal(redactIds("Release (2026) notes, build 20261207"), "Release (2026) notes, build 20261207");
+});
+
+test("drops opaque IDs from labels without leaving placeholders or dangling punctuation", () => {
+  const cases = {
+    "Wake: Check Craftsman run 20261207-171726-interface-craftsman": "Wake: Check Craftsman run",
+    "Wake: Check Canvas (20261207-1353...)": "Wake: Check Canvas",
+    "Review thr_child in v0.3.0.": "Review in v0.3.0.",
+    "Open auto_nightly, then proj_local": "Open, then",
+    "Inspect 2bcfee16-baa1-4aa1-aaa0-bbbaacccdddd in sidebar": "Inspect in sidebar",
+    "Compare 20261207-110000-builder, 2bcfee16-baa1-4aa1-aaa0-bbbaacccdddd, and thr_child.": "Compare.",
+    "Compare (thr_child), (proj_local), and (auto_loop).": "Compare.",
+    "Review build 42:": "Review build 42:",
+  };
+  for (const [input, expected] of Object.entries(cases)) {
+    const output = redactIds(input);
+    assert.equal(output, expected);
+    assert.doesNotMatch(output, /\[reference\]|\s{2}|\s[.,;:!?]/);
+  }
+  assert.equal(extractCrewHeadline("Wake: Check Craftsman run 20261207-171726-interface-craftsman", "Rex"),
+    "Wake: Check Craftsman run");
+  assert.equal(extractCrewHeadline("Check runs abc, 123456789 or 2bcfee16-baa1-4aa1-aaa0-bbbaacccdddd.", "Rex"),
+    "Check runs abc.");
+});
+
+test("parses the auto-open setting and falls back to off", () => {
+  assert.equal(parseAutoOpenMode("always"), "always");
+  assert.equal(parseAutoOpenMode("active"), "active");
+  for (const value of ["off", undefined, null, "", "ALWAYS", 1, {}]) assert.equal(parseAutoOpenMode(value), "off");
+});
+
+test("auto-opens only on desktop, once per thread, and only when the mode allows it", () => {
+  const base = { isCompactViewport: false, alreadyOpened: false };
+  for (const activeCount of [0, 1]) {
+    assert.equal(shouldAutoOpenPanel({ ...base, mode: "off", activeCount }), false);
+    assert.equal(shouldAutoOpenPanel({ ...base, mode: "always", activeCount }), true);
+    assert.equal(shouldAutoOpenPanel({ ...base, mode: "active", activeCount }), activeCount > 0);
+    for (const mode of ["always", "active"] as const) {
+      assert.equal(shouldAutoOpenPanel({ ...base, mode, activeCount, isCompactViewport: true }), false);
+      assert.equal(shouldAutoOpenPanel({ ...base, mode, activeCount, alreadyOpened: true }), false);
+    }
+  }
+});
+
+test("remembers auto-opened threads as a deduped bounded list", () => {
+  assert.deepEqual(rememberAutoOpenedThread([], "a"), ["a"]);
+  assert.deepEqual(rememberAutoOpenedThread(["a", "b", "c"], "a"), ["b", "c", "a"]);
+  assert.deepEqual(rememberAutoOpenedThread(["a", "b", "c"], "d", 3), ["b", "c", "d"]);
+  assert.deepEqual(rememberAutoOpenedThread(["a"], "b", 0), []);
+  const full = Array.from({ length: 500 }, (_, index) => "t" + index);
+  const next = rememberAutoOpenedThread(full, "new");
+  assert.equal(next.length, 500);
+  assert.equal(next.at(-1), "new");
+  assert.equal(next.includes("t0"), false);
+  assert.deepEqual(full.slice(0, 2), ["t0", "t1"]);
 });

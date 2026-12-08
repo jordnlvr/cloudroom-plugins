@@ -2,6 +2,12 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.4.3` — 2026-12-07
+- **Visible scope selector:** `This thread` / `Project` / `All projects` are now flush underline tabs with a lime bar on the header divider, under the lime filter pills. A thin dark edge keeps the lime marks visible in Light mode without any `dark:` variant. **Archived** becomes an ink chip with a check when on.
+- **No ID jargon:** Run IDs, thread, loop and project IDs, UUIDs and long numeric IDs are removed from titles, summaries and labels instead of showing `[reference]`. Crew run titles and summaries now pass through the same redaction.
+- **Optional auto-open:** New **Auto-open side panel** setting (`autoOpenPanel`, default `off`). `always` opens the panel once per new desktop thread; `active` opens it once when activity starts. A closed panel never reopens for that thread.
+- **Clearer states and touch:** Failed pills use a neutral fill with a red border and dot, history titles wrap to two lines, and buttons grow to touch size on coarse pointers.
+
 ## `thread-activity/v0.4.2` — 2026-12-07
 - **First-class Cloudroom theme integration:** Replaced muddy translucent primary washes and multi-color icon boxes with Cloudroom’s exact solid `bg-primary` / `text-primary-foreground` accent on active filter pills, the `Active now` badge, and live pulsing dots—matching the active Cloudroom theme cleanly across Dark, Light, and custom palettes.
 - **Neutral rounded LLM icon tiles:** History rows and active cards use crisp monochrome rounded squares around real LLM provider icons (`border-border bg-background`) while keeping amber/destructive reserved strictly for waiting (`Needs input`, `Pending`, `Partial`) and error states.

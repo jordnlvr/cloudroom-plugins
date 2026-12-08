@@ -156,6 +156,18 @@ export default function plugin(room: RoomPluginApi) {
       description: "How many of the newest finished items start expanded in Recent History (0–10).",
       default: 3,
     },
+    autoOpenPanel: {
+      type: "select",
+      label: "Auto-open side panel",
+      description: "Optionally open Subagents & Loops once per new desktop thread without reopening after you close it.",
+      options: ["off", "always", "active"],
+      experimental_optionLabels: {
+        off: "Off (manual open)",
+        always: "Every new thread (desktop)",
+        active: "Only when activity starts (desktop)",
+      },
+      default: "off",
+    },
     externalMode: {
       type: "select", label: "External worker feed",
       description: "Optionally show external worker runs alongside Cloudroom subagents and loops.",

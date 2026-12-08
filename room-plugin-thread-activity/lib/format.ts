@@ -45,7 +45,12 @@ export function formatDuration(ms: number | null | undefined): string | null {
 
 function taskLines(task: string | null | undefined): string[] {
   const lines = (task ?? "").split(/\r?\n/).map((line) => redactIds(line.trim())
-    .replace(/\b(?:\d{8}-\d{6}-[a-z0-9-]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{9,})\b/gi, "[reference]")
+    .replace(/\b\d{9,}\b/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([.,;:!?)])/g, "$1")
+    .replace(/,(?:\s*,)+/g, ",")
+    .replace(/,?\s+(?:and|or)(?=[.,;:!?]|$)/gi, "")
+    .replace(/,+(?=[.;:!?]|$)/g, "")
     .replace(/^#{1,6}\s+|^[-•]\s+|^>\s*/g, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/\*\*|__|`+/g, "")
@@ -223,7 +228,35 @@ export function isScheduledSoon(loop: { enabled: boolean; nextRunAt?: Timestamp 
 }
 
 export function redactIds(text: string): string {
-  return text.replace(/\s*\(\d{8}-\d{4,6}[^)]*(?:\)|$)/g, "")
-    .replace(/\b\d{8}-\d{6}-[a-z0-9-]+\b/gi, "[reference]")
-    .replace(/\b(?:thr|auto|proj)_[a-z0-9_-]+\b/gi, "[reference]");
+  const stripped = text
+    .replace(/\s*\(\d{8}-\d{4,6}[^)]*(?:\)|$)/g, "")
+    .replace(/\b(?:\d{8}-\d{6}-[a-z0-9-]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:thr|auto|proj)_[a-z0-9_-]+)\b/gi, "");
+  if (stripped === text) return text;
+  return stripped
+    .replace(/\(\s*\)/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([.,;:!?)])/g, "$1")
+    .replace(/,(?:\s*,)+/g, ",")
+    .replace(/,?\s+(?:and|or)(?=[.,;:!?]|$)/gi, "")
+    .replace(/,+(?=[.;:!?]|$)/g, "")
+    .replace(/[\s:·,-]+$/, "")
+    .trim();
+}
+
+export type AutoOpenMode = "off" | "always" | "active";
+
+export function parseAutoOpenMode(value: unknown): AutoOpenMode {
+  return value === "always" || value === "active" ? value : "off";
+}
+
+export function shouldAutoOpenPanel({ mode, isCompactViewport, alreadyOpened, activeCount }: {
+  mode: AutoOpenMode; isCompactViewport: boolean; alreadyOpened: boolean; activeCount: number;
+}): boolean {
+  if (mode === "off" || isCompactViewport || alreadyOpened) return false;
+  return mode === "always" || activeCount > 0;
+}
+
+export function rememberAutoOpenedThread(existing: readonly string[], threadId: string, maxEntries = 500): string[] {
+  const next = [...existing.filter((id) => id !== threadId), threadId];
+  return next.slice(Math.max(0, next.length - Math.max(0, Math.trunc(maxEntries))));
 }

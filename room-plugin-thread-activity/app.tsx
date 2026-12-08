@@ -11,14 +11,19 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
   formatCrewStatus, formatDuration, formatElapsed, formatModel, formatProvider, formatRelativeTime, formatThreadStatus,
-  formatTrigger, isActiveCrewRun, isActiveLoop, isLiveSubagent, isRunning, isScheduledSoon, mapCrewProviderToCloudroomId, redactIds,
-  timestampMs,
+  formatTrigger, isActiveCrewRun, isActiveLoop, isLiveSubagent, isRunning, isScheduledSoon, mapCrewProviderToCloudroomId,
+  parseAutoOpenMode, redactIds, rememberAutoOpenedThread, shouldAutoOpenPanel, timestampMs,
 } from "./lib/format";
 import type { ExternalWorkerRun } from "./lib/crew";
 import type { Activity, ActivityScope, Loop, Subagent, rpcContract } from "./server";
 
 const TITLE = "Subagents & Loops";
 const CHANGED_TOPIC = "activity-changed";
+const AUTO_OPENED_KEY = "room-plugin-thread-activity:auto-opened";
+// Kept outside cn(): tailwind-merge drops `focus-visible:outline` when `focus-visible:outline-2` follows it.
+const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+// A dark edge in light mode keeps lime marks visible on the light canvas; it matches the canvas in dark mode.
+const LIME_EDGE = "ring-1 ring-primary-foreground/50";
 
 function useActivity(threadId: string, scope: ActivityScope, includeArchivedChildren = false, includePreviews = true) {
   const rpc = useRpc<typeof rpcContract>();
@@ -145,7 +150,7 @@ function statusTone(status: string): StatusTone | undefined {
 
 function LiveDot({ input = false }: { input?: boolean }) {
   return <span aria-hidden="true" className={cn(
-    "size-1.5 shrink-0 rounded-full motion-safe:animate-pulse", input ? "bg-amber-500" : "bg-primary",
+    "size-1.5 shrink-0 rounded-full motion-safe:animate-pulse", input ? "bg-amber-500" : `bg-primary ${LIME_EDGE}`,
   )} />;
 }
 
@@ -155,11 +160,12 @@ function Status({ label, tone }: { label: string; tone?: StatusTone }) {
     <span className={cn(
       "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight",
       tone === "live" && "border-border bg-background text-foreground",
-      (tone === "wait" || tone === "partial") && "border-amber-500/45 bg-background text-foreground",
-      tone === "failed" && "border-destructive/40 bg-destructive/10 text-destructive",
+      (tone === "wait" || tone === "partial") && "border-amber-500/50 bg-background text-foreground",
+      tone === "failed" && "border-destructive/60 bg-background text-foreground",
     )}>
       {(tone === "live" || tone === "wait") && <LiveDot input={tone === "wait"} />}
       {tone === "partial" && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
+      {tone === "failed" && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />}
       {label}
     </span>
   );
@@ -230,7 +236,7 @@ function ActionButton({ icon, children, ...props }: Pick<
   React.ComponentProps<typeof Button>, "onClick" | "disabled" | "aria-expanded" | "aria-controls"
 > & { icon: BuiltinIconName; children: ReactNode }) {
   return (
-    <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs"
+    <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-2 text-xs pointer-coarse:h-10"
       {...props}>
       <Icon name={icon} className="size-3.5" />
       {children}
@@ -351,7 +357,7 @@ function WorkerCard({ run, providers, history, now, openArtifact }: CardMetadata
   return (
     <CardFrame history={history} category="worker">
       {!history && <div className="flex items-start justify-between gap-2">
-        <h4 className="min-w-0 break-words text-[13px] font-semibold leading-snug">{run.title}</h4>
+        <h4 className="min-w-0 break-words text-[13px] font-semibold leading-snug">{redactIds(run.title)}</h4>
         <Status label={status} tone={statusTone(status)} />
       </div>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
@@ -366,7 +372,7 @@ function WorkerCard({ run, providers, history, now, openArtifact }: CardMetadata
         {history && run.usage?.output != null && <span>{run.usage.output.toLocaleString()} output tokens</span>}
       </div>
       {run.summary && <p className={cn("break-words text-xs leading-relaxed text-muted-foreground",
-        !history && "line-clamp-2")}>{run.summary}</p>}
+        !history && "line-clamp-2")}>{redactIds(run.summary)}</p>}
       {(reportPath || diffPath) && (
         <div className="-mx-2 flex flex-wrap items-center gap-0.5">
           {reportPath && <ActionButton icon="FileText" onClick={() => void openArtifact(reportPath)}>Report</ActionButton>}
@@ -448,17 +454,14 @@ function LoopCard({ loop, threadId, rpc, refresh, providers, history }: CardActi
   );
 }
 
-// Kept outside cn(): tailwind-merge drops `focus-visible:outline` when `focus-visible:outline-2` follows it.
-const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring";
-
 function FilterTab({ view, label, count, pressed, onClick, truncate }: {
   view: View; label: string; count?: number | null; pressed: boolean; onClick: () => void; truncate?: boolean;
 }) {
   return (
     <button type="button" aria-pressed={pressed} onClick={onClick}
-      className={FOCUS_RING + " " + cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+      className={FOCUS_RING + " " + cn("inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors pointer-coarse:h-9 pointer-coarse:px-3",
         pressed ? "border-primary bg-primary font-semibold text-primary-foreground shadow-xs"
-          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
+          : "border-transparent font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
       <span className={truncate ? "max-w-[9rem] truncate" : "whitespace-nowrap"} title={truncate ? label : undefined}>{label}</span>
       {view !== "all" && count != null && (
         <span className={cn("shrink-0 tabular-nums text-[11px]", pressed ? "opacity-80" : "text-muted-foreground")}>{count}</span>
@@ -467,12 +470,25 @@ function FilterTab({ view, label, count, pressed, onClick, truncate }: {
   );
 }
 
-function UtilityToggle({ children, pressed, onClick }: { children: ReactNode; pressed: boolean; onClick: () => void }) {
+function ScopeTab({ children, pressed, onClick }: { children: ReactNode; pressed: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-pressed={pressed} onClick={onClick}
-      className={FOCUS_RING + " " + cn("h-6 shrink-0 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors",
-        pressed ? "bg-background font-semibold text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+      className={FOCUS_RING + " " + cn("relative -mb-px inline-flex h-9 shrink-0 items-center whitespace-nowrap px-2 text-xs transition-colors pointer-coarse:h-11",
+        pressed ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground")}>
       {children}
+      {pressed && <span aria-hidden="true" className={"absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-primary " + LIME_EDGE} />}
+    </button>
+  );
+}
+
+function ArchivedToggle({ pressed, onClick }: { pressed: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onClick}
+      className={FOCUS_RING + " " + cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs transition-colors pointer-coarse:h-10",
+        pressed ? "border-foreground bg-foreground font-semibold text-background"
+          : "border-transparent font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
+      {pressed && <Icon name="Check" className="size-3.5" />}
+      Archived
     </button>
   );
 }
@@ -501,7 +517,7 @@ function HistoryRow({ title, category, providerId, providers, status, byline, pr
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-start justify-between gap-2">
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{title}</span>
+            <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs font-medium leading-snug text-foreground">{title}</span>
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground"><RelativeTime value={at} /></span>
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
@@ -600,7 +616,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
     } else {
       const byline = [run.name ? redactIds(run.name) : null, formatDuration(run.durationMs)].filter(Boolean).join(" · ");
       history.push({
-        key, at: run.updatedAt, title: run.title, byline, projectName: run.projectName,
+        key, at: run.updatedAt, title: redactIds(run.title), byline, projectName: run.projectName,
         status: formatCrewStatus(run.state, run.outcome),
         category: "worker", providerId: run.provider ? mapCrewProviderToCloudroomId(run.provider) : null,
         children: <WorkerCard run={run} providers={providerMap} history openArtifact={openArtifact} />,
@@ -648,8 +664,8 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <div className="sticky top-0 z-10 shrink-0 space-y-2 border-b border-border bg-background px-3 py-2.5">
-        <div role="group" aria-label="Filter activity" className="flex flex-wrap items-center gap-1">
+      <div className="sticky top-0 z-10 shrink-0 border-b border-border bg-background">
+        <div role="group" aria-label="Filter activity" className="flex flex-wrap items-center gap-1 px-3 pt-2.5 pb-1.5">
           <FilterTab view="all" label="All" pressed={view === "all"} onClick={() => setSelected("all")} />
           <FilterTab view="subagents" label={workspace ? "Threads" : "Subagents"} pressed={view === "subagents"}
             count={data && !data.subagentsWarning ? children.length : null} onClick={() => setSelected("subagents")} />
@@ -658,16 +674,15 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
           <FilterTab view="loops" label="Loops" pressed={view === "loops"}
             count={data && !data.loopsWarning ? loops.length : null} onClick={() => setSelected("loops")} />
         </div>
-        <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/35 p-0.5">
-          <div role="group" aria-label="Activity scope" className="flex min-w-0 items-center gap-0.5">
-            <UtilityToggle pressed={scope === "thread"} onClick={() => setScope("thread")}>This thread</UtilityToggle>
-            <UtilityToggle pressed={scope === "project"} onClick={() => setScope("project")}>Project</UtilityToggle>
-            <UtilityToggle pressed={workspace} onClick={() => setScope("all")}>All projects</UtilityToggle>
+        <div className="flex items-center gap-1 pl-1.5 pr-2">
+          <div role="group" aria-label="Activity scope" className="flex min-w-0 items-center">
+            <ScopeTab pressed={scope === "thread"} onClick={() => setScope("thread")}>This thread</ScopeTab>
+            <ScopeTab pressed={scope === "project"} onClick={() => setScope("project")}>Project</ScopeTab>
+            <ScopeTab pressed={workspace} onClick={() => setScope("all")}>All projects</ScopeTab>
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
-            {showSubagents && <UtilityToggle pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>Archived</UtilityToggle>}
-            <Button type="button" variant="ghost" size="icon" className="size-6"
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {showSubagents && <ArchivedToggle pressed={showArchived} onClick={() => setShowArchived(!showArchived)} />}
+            <Button type="button" variant="ghost" size="icon" className="size-7 pointer-coarse:size-10"
               aria-label="Refresh activity" disabled={loading} onClick={() => void refresh()}>
               <Icon name="RotateCcw" className={cn("size-3.5", loading && "motion-safe:animate-spin")} />
             </Button>
@@ -692,7 +707,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
         </div>}
         {active.length > 0 && <section aria-label="Active now" className="px-3 pt-3 pb-5">
           <div className="mb-2.5">
-            <SectionHeader icon="Zap" title="Active now" badgeClass="border border-primary bg-primary text-primary-foreground">
+            <SectionHeader icon="Zap" title="Active now" badgeClass={`border border-primary bg-primary text-primary-foreground ${LIME_EDGE}`}>
               <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium tabular-nums text-foreground">
                 <LiveDot />{active.length} live
               </span>
@@ -715,7 +730,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
             })}
           </ul>
           {more > 0 && <button type="button" aria-expanded={showAllHistory} onClick={() => setShowAllHistory(!showAllHistory)}
-            className="mx-auto mt-3 flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+            className="mx-auto mt-3 flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-accent pointer-coarse:h-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
             {showAllHistory ? "Show fewer" : "Show " + more + " more"}
             <Icon name="ChevronDown" className={cn("size-3.5 text-muted-foreground transition-transform", showAllHistory && "rotate-180")} />
           </button>}
@@ -728,11 +743,33 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
 }
 
 function ActivityPanel({ threadId }: PluginThreadPanelProps) {
+  useEffect(() => { rememberAutoOpened(threadId); }, [threadId]);
   return <ActivityPanelContent key={threadId} threadId={threadId} />;
+}
+
+let autoOpenedFallback: string[] = [];
+
+function readAutoOpened(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(AUTO_OPENED_KEY) ?? "[]");
+    if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === "string");
+    return [];
+  } catch {
+    return autoOpenedFallback;
+  }
+}
+
+function rememberAutoOpened(threadId: string) {
+  autoOpenedFallback = rememberAutoOpenedThread(autoOpenedFallback, threadId);
+  try {
+    window.localStorage.setItem(AUTO_OPENED_KEY, JSON.stringify(rememberAutoOpenedThread(readAutoOpened(), threadId)));
+  } catch { /* Keep the in-memory fallback only. */ }
 }
 
 function ActivityHeaderContent({ threadId, isCompactViewport }: PluginThreadHeaderActionProps) {
   const navigate = useRoomNavigate();
+  const { values: settingValues, isLoading: settingsLoading } = useSettings();
+  const autoOpenMode = parseAutoOpenMode(settingValues?.autoOpenPanel);
   const { data } = useActivity(threadId, "thread", false, false);
   const open = data?.subagents.filter(isLiveSubagent) ?? [];
   const activeCrew = data?.crewRuns.filter(isActiveCrewRun) ?? [];
@@ -740,11 +777,20 @@ function ActivityHeaderContent({ threadId, isCompactViewport }: PluginThreadHead
   const needsInput = open.some((child) => child.hasPendingInteraction);
   const pulsing = open.length > 0 || activeCrew.length > 0 || loops.some((loop) => loop.lastRunStatus === "running");
   const count = open.length + activeCrew.length + loops.length;
+  useEffect(() => {
+    if (settingsLoading) return;
+    if (!shouldAutoOpenPanel({
+      mode: autoOpenMode, isCompactViewport, alreadyOpened: readAutoOpened().includes(threadId), activeCount: count,
+    })) return;
+    if (navigate.openThreadPanel({ actionId: "activity", title: TITLE })) rememberAutoOpened(threadId);
+  }, [settingsLoading, autoOpenMode, isCompactViewport, count, threadId, navigate]);
   return (
     <button type="button" className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-accent hover:text-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
       title={TITLE} aria-label={count ? `${TITLE}, ${count} active${needsInput ? ", needs input" : ""}` : TITLE}
       onClick={() => {
-        if (!navigate.openThreadPanel({ actionId: "activity", title: TITLE })) {
+        if (navigate.openThreadPanel({ actionId: "activity", title: TITLE })) {
+          rememberAutoOpened(threadId);
+        } else {
           toast.error("Couldn’t open Subagents & Loops.");
         }
       }}>

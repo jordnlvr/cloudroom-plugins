@@ -1,4 +1,4 @@
-Open **Subagents & Loops** from the Cloudroom thread header or the right sidebar. **Active Now** brings requests for input and live work to the top. **Recent History** opens the three newest finished items by default. Set `expandedHistoryCount` (0–10) to change how many start open.
+Open **Subagents & Loops** from the Cloudroom thread header or the right sidebar. **Active Now** brings requests for input and live work to the top. **Recent History** opens the three newest finished items by default. Set `expandedHistoryCount` (0–10) to change how many start open. The optional **Auto-open side panel** setting is off by default; it can open the panel once per new desktop thread, or once when activity starts.
 
 ## All projects
 

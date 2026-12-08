@@ -82,7 +82,8 @@ test("reads real-shape statuses, aggregates attempt data and checks sibling arti
     output: attempts.reduce((sum, attempt) => sum + (attempt.usage?.output ?? 0), 0),
   });
   assert.equal(run.title.length, 90);
-  assert.ok(run.title.startsWith("Update [reference] "));
+  assert.ok(run.title.startsWith("Update xx"));
+  assert.doesNotMatch(run.title, /\[reference\]|thr_/);
   assert.equal(run.summary, null);
   assert.equal(run.updatedAt, startedAt);
   assert.equal("pid" in run, false);
@@ -183,7 +184,7 @@ test("maps versioned generic statuses by thread, project ID, or working director
   const run = runs.find(({ id }) => id === "thread-run");
   assert.ok(run);
   assert.equal(run.title, "Reindex notes");
-  assert.equal(run.summary, "Compare with [reference].");
+  assert.equal(run.summary, "Compare with.");
   assert.equal(run.state, row.state);
   assert.equal(run.name, "Avery");
   assert.equal(run.durationMs, row.durationMs);
