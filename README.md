@@ -43,7 +43,7 @@ High-signal, in-window Control-Room Tally notifications for watched threads, fin
 - **Theme-adaptive hardware craft:** Machined Control-Room Tally card with a 3D glass status lamp (`Needs input`, `Done`, `Failed`, `Info`), mechanical `1 / 3` counter steppers, recessed switches, and collapsed `● N DISPATCHES` pill—derived from Cloudroom's live theme tokens so it harmonizes across Dark, Light, and custom themes without clashing.
 - **Right where your eyes live:** Anchors inside the bottom-right corner of your Cloudroom window (configurable to top-center or bottom-center) instead of vanishing OS toasts on a huge monitor, never steals composer focus, and lifts cleanly above sibling overlays.
 - **Built for scripts, loops, and agents:** Fire slips directly with `room-cli dispatch send`, the `dispatch_notify` agent tool, or automatic alerts for pending questions, thread failures, watched threads, and loop completions—plus an optional soft 2-note chime.
-- Docs: [room-plugin-dispatch/README.md](./room-plugin-dispatch/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/dispatch/v0.1.0)
+- Docs: [room-plugin-dispatch/README.md](./room-plugin-dispatch/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/dispatch/v0.1.1)
 
 ![Dispatch](./room-plugin-dispatch/assets/screenshot-dark.png)
 
@@ -55,7 +55,7 @@ Install any plugin directly with `room-cli`:
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.4.0 --plugin thread-activity --tag-prefix thread-activity/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.3.1 --plugin project-palette --tag-prefix project-palette/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.2.1 --plugin project-autosort --tag-prefix project-autosort/
-room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.1.0 --plugin dispatch --tag-prefix dispatch/
+room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.1.1 --plugin dispatch --tag-prefix dispatch/
 ```
 
 ## Contributing & Adding Plugins

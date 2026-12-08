@@ -2,6 +2,9 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `dispatch/v0.1.1` — 2026-12-08
+- **Sidebar footer icon fix:** Switched the sidebar footer registration icon from `"Bell"` (which fell back to Cloudroom's default lightning-bolt glyph) to the registered `"BellDot"` host icon.
+
 ## `dispatch/v0.1.0` — 2026-12-08
 - **Dispatch (`room-plugin-dispatch`):** Initial public release of in-window Control-Room Tally attention slips for Cloudroom.
 - **Theme-adaptive UI:** Brushed anodized chassis, glass severity lamp (`Needs input`, `Done`, `Failed`, `Info`), mechanical counter steppers, recessed switches (`Open thread ↵`, `Snooze S`, `Clear Space`), Esc-to-pill collapse, sidebar footer drawer, optional soft 2-note chime, and non-overlapping overlay positioning derived from live Cloudroom semantic CSS variables.

@@ -583,5 +583,5 @@ function SidebarDispatch(_props: ExperimentalSidebarFooterDisclosureProps) {
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "dispatch-overlay", component: Overlay });
-  app.experimental_sidebarFooter.register({ kind: "disclosure", id: "dispatch", label: "Dispatch", icon: "Bell", component: SidebarDispatch });
+  app.experimental_sidebarFooter.register({ kind: "disclosure", id: "dispatch", label: "Dispatch", icon: "BellDot", component: SidebarDispatch });
 });
