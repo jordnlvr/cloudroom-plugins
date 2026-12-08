@@ -2,6 +2,9 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `thread-activity/v0.4.4` — 2026-12-07
+- **Spacing polish:** Added bottom padding (`pb-3.5`) under the top notice/cross-project banner when `Active now` is empty and balanced top padding (`pt-3.5`) on `Recent history` so the `View All projects` card never sits flush against the history divider.
+
 ## `thread-activity/v0.4.3` — 2026-12-07
 - **Visible scope selector:** `This thread` / `Project` / `All projects` are now flush underline tabs with a lime bar on the header divider, under the lime filter pills. A thin dark edge keeps the lime marks visible in Light mode without any `dark:` variant. **Archived** becomes an ink chip with a check when on.
 - **No ID jargon:** Run IDs, thread, loop and project IDs, UUIDs and long numeric IDs are removed from titles, summaries and labels instead of showing `[reference]`. Crew run titles and summaries now pass through the same redaction.

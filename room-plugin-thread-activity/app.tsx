@@ -690,7 +690,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {hasNotices && <div className="space-y-2 px-3 pt-2.5">
+        {hasNotices && <div className={cn("space-y-2 px-3 pt-3", active.length === 0 && "pb-3.5")}>
           {data && <FleetStrip fleet={data.fleet} all={workspace} />}
           {failed && <p role="alert" className="text-xs text-destructive">Activity couldn’t load. Use Refresh to try again.</p>}
           {!data && !failed && <p role="status" className="text-xs text-muted-foreground">Loading activity…</p>}
@@ -716,7 +716,7 @@ function ActivityPanelContent({ threadId }: { threadId: string }) {
           <ul className="space-y-2">{active}</ul>
         </section>}
         {history.length > 0 && <section aria-label="Recent history" className={cn(
-          "flex flex-1 flex-col bg-muted/50 px-2.5 pt-3 pb-4", (active.length > 0 || hasNotices) && "border-t border-border")}>
+          "flex flex-1 flex-col bg-muted/50 px-2.5 pt-3.5 pb-4", (active.length > 0 || hasNotices) && "border-t border-border")}>
           <div className="mb-2 px-1">
             <SectionHeader icon="Clock" title="Recent history" badgeClass="border border-border bg-background text-muted-foreground">
               <span className="ml-auto text-xs font-medium tabular-nums text-muted-foreground">{history.length}</span>
