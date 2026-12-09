@@ -4,23 +4,26 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns:
+          - "*"
   - package-ecosystem: npm
-    directory: "/room-plugin-thread-activity"
+    directories:
+      - "/room-plugin-*"
     schedule:
       interval: weekly
-  - package-ecosystem: npm
-    directory: "/room-plugin-project-palette"
-    schedule:
-      interval: weekly
-  - package-ecosystem: npm
-    directory: "/room-plugin-project-autosort"
-    schedule:
-      interval: weekly
-  - package-ecosystem: npm
-    directory: "/room-plugin-dispatch"
-    schedule:
-      interval: weekly
-  - package-ecosystem: npm
-    directory: "/room-plugin-quick-macros"
-    schedule:
-      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      plugin-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      plugin-major:
+        patterns:
+          - "*"
+        update-types:
+          - major
