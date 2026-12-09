@@ -16,7 +16,7 @@ Cross-workspace mission control for subagents, background loops, and optional ex
 - **Active Now vs. Recent History:** Live runs stay as full cards with 1-second ticking runtimes, vivid sky Running and amber Needs Input indicators; finished runs collapse into expandable rows (top 3 expanded by default, configurable `0–10`).
 - **Interactive:** Open split, inline **Message / Steer** input on subagents, Stop, Archive / Restore, Loop Run now / Pause / Resume / Last run, and native LLM provider icons.
 - **Opt-in External Workers:** Off by default (zero filesystem I/O); optionally watch a JSON status folder (such as [`agent-crew`](https://github.com/jordnlvr/agent-crew)) or preset.
-- Docs: [room-plugin-thread-activity/README.md](./room-plugin-thread-activity/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/thread-activity/v0.4.0)
+- Docs: [room-plugin-thread-activity/README.md](./room-plugin-thread-activity/README.md) · [Latest Release](https://github.com/jordnlvr/cloudroom-plugins/releases/tag/thread-activity/v0.4.4)
 
 ![Subagents & Loops](./room-plugin-thread-activity/assets/screenshot-dark.png)
 
@@ -61,7 +61,7 @@ Zero-shift `!` command deck, hover quick-fire ribbon, live trigger autocomplete,
 Install any plugin directly with `room-cli`:
 
 ```sh
-room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.4.0 --plugin thread-activity --tag-prefix thread-activity/
+room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.4.4 --plugin thread-activity --tag-prefix thread-activity/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.3.1 --plugin project-palette --tag-prefix project-palette/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.2.1 --plugin project-autosort --tag-prefix project-autosort/
 room-cli plugin install git:https://github.com/jordnlvr/cloudroom-plugins.git@^0.1.1 --plugin dispatch --tag-prefix dispatch/
