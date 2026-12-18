@@ -5,7 +5,9 @@ import {
   computeProjectOrder,
   detectManualReorder,
   isActiveStatus,
+  isAutoLiftCandidate,
   mergePinnedList,
+  singleLiftToTopId,
   updateActiveHoldMap,
   ordersEqual,
   parseLockedList,
@@ -212,6 +214,35 @@ test("detectManualReorder: true only when surviving projects change relative ord
   assert.equal(detectManualReorder(written, order(["c"])), false, "fewer than two survivors");
   assert.equal(detectManualReorder([], order(["b", "a"])), false, "no baseline");
   assert.equal(detectManualReorder(written, order(["a", "b", "a", "c"])), false, "duplicate slot: first occurrence counts");
+});
+
+test("singleLiftToTopId: returns lifted id only when one project moved to index 0 while others kept order", () => {
+  const written = ["a", "b", "c", "d"];
+  assert.equal(singleLiftToTopId(written, ["pinned", ...order(["c", "a", "b", "d"])]), "c", "single project lifted to top");
+  assert.equal(singleLiftToTopId(written, ["pinned", ...order(["d", "a", "b", "c"])]), "d", "last project lifted to top");
+  assert.equal(singleLiftToTopId(written, ["pinned", ...order(["a", "b", "c", "d"])]), null, "unchanged");
+  assert.equal(singleLiftToTopId(written, ["pinned", ...order(["a", "c", "b", "d"])]), null, "middle swap is not a lift to top");
+  assert.equal(singleLiftToTopId(written, ["pinned", ...order(["c", "b", "a", "d"])]), null, "two changes is not a single lift");
+  assert.equal(singleLiftToTopId(written, order(["new", "c", "a", "b", "d"])), "c", "ignores newly added project");
+  assert.equal(singleLiftToTopId(["a"], order(["a"])), null, "fewer than two survivors");
+});
+
+test("isAutoLiftCandidate: true only for active or newly updated/created visible threads", () => {
+  const threads = [
+    T("running", { status: "active", lastActivityAt: 100 }),
+    T("fresh", { status: "idle", lastActivityAt: 1_500 }),
+    T("updated_only", { status: "idle", lastActivityAt: 800, updatedAt: 1_400 }),
+    T("stale", { status: "idle", lastActivityAt: 900 }),
+    T("archived", { status: "active", archivedAt: 1_600, lastActivityAt: 2_000 }),
+    T("hidden", { status: "active", visibility: "hidden", lastActivityAt: 2_000 }),
+  ];
+  assert.equal(isAutoLiftCandidate("running", threads, 1_000), true, "active thread");
+  assert.equal(isAutoLiftCandidate("fresh", threads, 1_000), true, "idle thread updated after last sort");
+  assert.equal(isAutoLiftCandidate("updated_only", threads, 1_000), true, "idle thread with newer updatedAt than older lastActivityAt");
+  assert.equal(isAutoLiftCandidate("stale", threads, 1_000), false, "idle thread with no new activity");
+  assert.equal(isAutoLiftCandidate("empty", threads, 1_000), false, "project with no threads");
+  assert.equal(isAutoLiftCandidate("archived", threads, 1_000), false, "archived thread ignored");
+  assert.equal(isAutoLiftCandidate("hidden", threads, 1_000), false, "hidden thread ignored");
 });
 
 test("mergePinnedList puts KV pins first, then the setting, lowercased and de-duplicated", () => {

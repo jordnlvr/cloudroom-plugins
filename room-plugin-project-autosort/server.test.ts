@@ -19,7 +19,7 @@ type SetArgs = { key: string; value: string[]; expectedRevision: number };
 
 const conflictError = () => Object.assign(new Error("stale revision"), { status: 409 });
 
-function world(init: { order: string[]; threads?: Partial<Thread>[]; withSubscribe?: boolean }) {
+function world(init: { order: string[]; threads?: Partial<Thread>[]; withSubscribe?: boolean; autoLift?: boolean }) {
   const state = {
     projects: [
       { id: "p_evo", name: "EvoTray", kind: "standard", createdAt: 1, updatedAt: 1 },
@@ -39,6 +39,7 @@ function world(init: { order: string[]; threads?: Partial<Thread>[]; withSubscri
       ...t,
     })),
     order: [...init.order],
+    autoLift: init.autoLift === true,
     revision: 7,
     conflictsLeft: 0,
     failWith: null as Error | null,
@@ -54,7 +55,10 @@ function world(init: { order: string[]; threads?: Partial<Thread>[]; withSubscri
     system: {
       uiPreferences: {
         list: async () => ({
-          preferences: { "sidebar.sectionOrder": { value: [...state.order], revision: state.revision } },
+          preferences: {
+            "sidebar.sectionOrder": { value: [...state.order], revision: state.revision },
+            ...(state.autoLift ? { "sidebar.autoLiftActiveProjects": { value: true, revision: 1 } } : {}),
+          },
         }),
         set: async (args: SetArgs) => {
           state.sets.push(args);
@@ -591,10 +595,59 @@ test("pause/resume/sort publish autosort-changed; status reports the v0.2 fields
   assert.ok(signals(h) > n, "sort");
   const s = (await h.callRpc("autosort_status", null)) as Record<string, unknown>;
   assert.deepEqual(Object.keys(s).sort(), [
-    "active", "demoteCooldownSec", "enabled", "heldCount", "lastOrder", "lastSortedAt", "lockedTop",
+    "active", "autoLiftConflict", "demoteCooldownSec", "enabled", "heldCount", "lastOrder", "lastSortedAt", "lockedTop",
     "mode", "paused", "pausedReason", "pinnedProjectIds", "yieldOnManualDrag",
   ]);
   assert.equal(s.yieldOnManualDrag, true);
+  assert.equal(s.autoLiftConflict, false);
   assert.equal(s.demoteCooldownSec, 90);
+  await h.lifecycle.dispose();
+});
+
+test("Cloudroom autoLiftActiveProjects: active lift does not falsely pause, idle manual drag to top still pauses", async () => {
+  const w = world({ order: UNSORTED, threads: RANKED, autoLift: true });
+  const h = await load(w, { debounceMs: 5 });
+  await h.callRpc("autosort_run", null); // baseline: room, evo, idle
+
+  // Cloudroom's built-in auto-lift moves p_evo to index 0 when the user starts/sends in p_evo.
+  w.threads.push({
+    id: "t_evo_active",
+    projectId: "p_evo",
+    status: "active",
+    hasPendingInteraction: false,
+    lastActivityAt: Date.now() + 1_000,
+    updatedAt: Date.now() + 1_000,
+    createdAt: Date.now() + 1_000,
+    archivedAt: null,
+    visibility: "visible",
+  });
+  w.order = ["pinned", "project:p_evo", "project:p_room", "project:p_idle"];
+  w.revision += 1;
+  w.callbacks[0]();
+  await sleep(60);
+
+  const s = (await h.callRpc("autosort_status", null)) as Record<string, unknown>;
+  assert.equal(s.paused, false, "auto-lift of an active project must not trigger manual-drag pause");
+  assert.equal(s.pausedReason, null);
+  assert.equal(s.autoLiftConflict, true);
+  assert.deepEqual(w.order, ["pinned", "project:p_evo", "project:p_room", "project:p_idle"], "autosort keeps maintaining the full ranked order");
+  assert.ok(h.logEntries.some((e) => e.level === "warn" && e.message.includes("Auto-lift active projects")));
+  assert.match(String((await h.runCli(["status"])).stdout), /Auto-lift active projects/);
+
+  // Dragging an IDLE project (p_idle, no active or newly updated threads) to the top by hand STILL pauses and is preserved.
+  const idleDraggedTop = ["pinned", "project:p_idle", "project:p_evo", "project:p_room"];
+  w.order = [...idleDraggedTop];
+  w.revision += 1;
+  w.callbacks[0]();
+  await sleep(60);
+  const afterIdleTopDrag = (await h.callRpc("autosort_status", null)) as Record<string, unknown>;
+  assert.equal(afterIdleTopDrag.paused, true, "manual drag of an idle project to index 0 must still pause");
+  assert.equal(afterIdleTopDrag.pausedReason, "manual-reorder");
+  assert.deepEqual(w.order, idleDraggedTop, "user's manual drag of idle project to top is preserved");
+
+  // Clearing Cloudroom's autoLift clears the conflict flag immediately in status.
+  w.autoLift = false;
+  const cleared = (await h.callRpc("autosort_status", null)) as Record<string, unknown>;
+  assert.equal(cleared.autoLiftConflict, false);
   await h.lifecycle.dispose();
 });

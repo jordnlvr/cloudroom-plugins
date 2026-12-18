@@ -114,10 +114,56 @@ export function projectIdsInOrder(sectionOrder: readonly string[]): string[] {
  * or deleting a project, or moving non-project sections, is never a manual reorder.
  */
 export function detectManualReorder(lastWrittenProjectIds: readonly string[], currentSectionOrder: readonly string[]): boolean {
+  const { before, after } = survivingOrderPair(lastWrittenProjectIds, currentSectionOrder);
+  if (before.length < 2) return false;
+  return !ordersEqual(before, after);
+}
+
+/**
+ * If the only relative change between `lastWrittenProjectIds` and `currentSectionOrder`
+ * is a single surviving project moving to index 0 (the exact rewrite Cloudroom's built-in
+ * `sidebar.autoLiftActiveProjects` performs when a user sends a message or starts a thread),
+ * returns that lifted project id; otherwise returns `null`.
+ */
+export function singleLiftToTopId(lastWrittenProjectIds: readonly string[], currentSectionOrder: readonly string[]): string | null {
+  const { before, after } = survivingOrderPair(lastWrittenProjectIds, currentSectionOrder);
+  if (before.length < 2 || after[0] === before[0]) return null;
+  const lifted = after[0];
+  return ordersEqual(
+    after.slice(1),
+    before.filter((id) => id !== lifted),
+  )
+    ? lifted
+    : null;
+}
+
+/**
+ * True iff `projectId` has a visible, non-archived thread that could plausibly have triggered
+ * Cloudroom's built-in `sidebar.autoLiftActiveProjects` — either currently active/pending, or
+ * updated/created after `sinceMs` (the previous sort timestamp). An idle project with no new
+ * activity is treated as a genuine manual drag to the top, not an auto-lift.
+ */
+export function isAutoLiftCandidate(projectId: string, threads: readonly ThreadSummary[], sinceMs: number): boolean {
+  for (const thread of threads) {
+    if (thread.projectId !== projectId) continue;
+    if (thread.archivedAt != null || thread.visibility === "hidden") continue;
+    if (isActiveStatus(thread.status, thread.hasPendingInteraction)) return true;
+    if (sinceMs > 0) {
+      const latest = Math.max(num(thread.lastActivityAt), num(thread.updatedAt), num(thread.createdAt));
+      if (latest > sinceMs) return true;
+    }
+  }
+  return false;
+}
+
+function survivingOrderPair(
+  lastWrittenProjectIds: readonly string[],
+  currentSectionOrder: readonly string[],
+): { before: string[]; after: string[] } {
   const current = projectIdsInOrder(currentSectionOrder);
   const written = new Set(lastWrittenProjectIds);
   const survivingSet = new Set(current.filter((id) => written.has(id)));
-  if (survivingSet.size < 2) return false;
+  if (survivingSet.size < 2) return { before: [], after: [] };
   const before: string[] = [];
   const seen = new Set<string>();
   for (const id of lastWrittenProjectIds) {
@@ -126,7 +172,7 @@ export function detectManualReorder(lastWrittenProjectIds: readonly string[], cu
     before.push(id);
   }
   const after = current.filter((id) => survivingSet.has(id));
-  return !ordersEqual(before, after);
+  return { before, after };
 }
 
 export function computeProjectOrder(

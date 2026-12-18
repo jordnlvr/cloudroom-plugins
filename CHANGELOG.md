@@ -2,6 +2,10 @@
 
 Each plugin in this repository is versioned independently with `<plugin-id>/vX.Y.Z` tags.
 
+## `project-autosort/v0.2.2` — 2026-12-18
+- **Cloudroom Auto-lift compatibility:** Stopped Cloudroom's built-in **Auto-lift active projects** (`sidebar.autoLiftActiveProjects`) from falsely triggering a `manual-reorder` pause when it lifts an active or newly updated project to the top of `sidebar.sectionOrder`. Genuine manual drags (including dragging an idle project to the top) still pause auto-sorting.
+- **Conflict detection & warning:** Added `autoLiftConflict` to `autosort_status`, `room-cli project-autosort status`, and the sidebar footer popover so users see a clear prompt to turn off **Settings → Appearance → Auto-lift active projects** instead of letting both rewrite sidebar order.
+
 ## `quick-macros/v0.1.0` — 2026-12-08
 - **Quick Macros (`room-plugin-quick-macros`):** Initial public release of the zero-shift `!` command deck, hover quick-fire ribbon, live trigger autocomplete, custom hover descriptions, and 1-click send synced with Cloudroom Snippets.
 - **Zero-shift floating overlay:** Anchors both the Hover Quick-Fire Ribbon and Full Command Deck in `experimental_appOverlay` directly above the `! Macros` composer button with a 10px transparent hover bridge, live fuzzy filtering, usage ranking, and inline Create / Edit sheets.

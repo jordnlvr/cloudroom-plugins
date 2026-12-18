@@ -20,6 +20,7 @@ type Status = {
   mode: "running-first" | "last-active" | "last-created";
   pinnedProjectIds: string[];
   heldCount: number;
+  autoLiftConflict: boolean;
 };
 
 const MODE_LABELS: Record<Status["mode"], string> = {
@@ -151,6 +152,12 @@ function AutosortFooterPopover() {
             Mode: <span className="text-foreground">{MODE_LABELS[status.mode]}</span>
             {status.heldCount > 0 ? <> · {status.heldCount} cooling down</> : null}
           </p>
+
+          {status.autoLiftConflict ? (
+            <p className="rounded-md border border-border bg-muted px-2 py-1.5 text-xs text-muted-foreground">
+              Cloudroom&apos;s &ldquo;Auto-lift active projects&rdquo; (Settings → Appearance) is also on. Turn it off so it doesn&apos;t compete with Project Autosort.
+            </p>
+          ) : null}
 
           {status.pausedReason === "manual-reorder" ? (
             <p className="rounded-md border border-border bg-muted px-2 py-1.5 text-xs text-muted-foreground">

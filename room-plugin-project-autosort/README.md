@@ -1,11 +1,11 @@
 # room-plugin-project-autosort
 
-Cloudroom plugin (**Project Autosort**, v0.2.0). It keeps the left sidebar's visible projects ordered by live thread activity: projects with running threads rise to the top and idle projects sink. It writes the `sidebar.sectionOrder` UI preference, and adds two small in-app controls: a sidebar-footer popover and a right-click **Pin to top (Autosort)** project page.
+Cloudroom plugin (**Project Autosort**, v0.2.2). It keeps the left sidebar's visible projects ordered by live thread activity: projects with running threads rise to the top and idle projects sink. It writes the `sidebar.sectionOrder` UI preference, and adds two small in-app controls: a sidebar-footer popover and a right-click **Pin to top (Autosort)** project page.
 
 ## Files
 
 - `server.ts`: settings, `thread:changed` subscription, debounced and serialized sync, demote-cooldown timer, manual-drag yield, RPC contract, realtime topic and `room-cli project-autosort` command.
-- `lib/sort.ts`: pure sorting engine (no imports): `computeProjectOrder`, `updateActiveHoldMap`, `detectManualReorder`, `mergePinnedList`, `parseLockedList`, `isActiveStatus`, `ordersEqual`.
+- `lib/sort.ts`: pure sorting engine (no imports): `computeProjectOrder`, `updateActiveHoldMap`, `detectManualReorder`, `singleLiftToTopId`, `isAutoLiftCandidate`, `mergePinnedList`, `parseLockedList`, `isActiveStatus`, `ordersEqual`.
 - `app.tsx`: frontend (SDK + React only, host semantic Tailwind classes): sidebar-footer disclosure and the project-action pin page.
 - `lib/sort.test.ts`, `server.test.ts`: unit tests (pure engine and fake plugin host).
 - `skills/project-autosort/SKILL.md`: agent skill for the CLI.
@@ -19,7 +19,7 @@ Cloudroom plugin (**Project Autosort**, v0.2.0). It keeps the left sidebar's vis
 4. **Promote fast, demote slow** (`running-first` mode): a project joins the running tier on the next debounced sync after a thread starts. When its last thread finishes, it keeps that slot for `demoteCooldownSec` (default 90 s), counted from the sync that saw it finish. One timer re-sorts when the earliest hold expires. Holds live in memory only.
 5. Rebuilds `sidebar.sectionOrder`: every non-project section (`pinned`, `threads`, custom) keeps its place; the existing `project:*` slots are refilled in the new order; stale `project:*` ids (hidden or deleted) are dropped; visible projects without a slot are added after the last project slot (or after `pinned`).
 6. Writes only when the order changed, with `expectedRevision`. On a revision conflict (409 / stale revision) it re-reads and retries once.
-7. **Yield on manual drag:** after each sort the project order is saved as `lastWrittenProjectIds`. Before an automatic sort, if `yieldOnManualDrag` is on and at least two projects from that list are still in the sidebar in a different relative order, the plugin does not write. It pauses with `pausedReason: "manual-reorder"`, logs `paused: manual project drag detected` and publishes `autosort-changed`. The check runs again after a 409, so a drag that lands mid-write is also kept. Adding, hiding or deleting a project, or moving non-project sections, is not a drag.
+7. **Yield on manual drag (and Auto-lift compatibility):** after each sort the project order is saved as `lastWrittenProjectIds`. Before an automatic sort, if `yieldOnManualDrag` is on and at least two projects from that list are still in the sidebar in a different relative order, the plugin does not write. It pauses with `pausedReason: "manual-reorder"`, logs `paused: manual project drag detected` and publishes `autosort-changed`. The check runs again after a 409, so a drag that lands mid-write is also kept. Adding, hiding or deleting a project, or moving non-project sections, is not a drag. If Cloudroom's built-in **Auto-lift active projects** (`sidebar.autoLiftActiveProjects`) is enabled, single-project lifts to slot 0 for a currently active or newly updated project are ignored instead of falsely pausing sorting (dragging an idle project to the top still pauses), and `autoLiftConflict` is surfaced in status and the footer popover.
 
 Triggers: one sync 500 ms after load, every `thread:changed` event (debounced by `debounceMs`, coalesced, one run at a time), every settings change, every pin change (when active) and the cooldown-expiry timer. Timers and the subscription are cleaned up on dispose.
 
@@ -56,7 +56,7 @@ room-cli project-autosort pin <projectId> [--json]  # pin a project to the top
 room-cli project-autosort unpin <projectId> [--json]
 ```
 
-RPC methods: `autosort_status`, `autosort_run`, `autosort_pause`, `autosort_resume` take `null`; `autosort_pin` and `autosort_unpin` take `{ projectId }` (strict object; id is 1 to 128 of `A-Z a-z 0-9 _ -`; pin also checks the project exists, at most 100 pins). `autosort_status` returns `{ active, enabled, paused, pausedReason, mode, lockedTop, pinnedProjectIds, demoteCooldownSec, yieldOnManualDrag, lastSortedAt, lastOrder, heldCount }`.
+RPC methods: `autosort_status`, `autosort_run`, `autosort_pause`, `autosort_resume` take `null`; `autosort_pin` and `autosort_unpin` take `{ projectId }` (strict object; id is 1 to 128 of `A-Z a-z 0-9 _ -`; pin also checks the project exists, at most 100 pins). `autosort_status` returns `{ active, enabled, paused, pausedReason, mode, lockedTop, pinnedProjectIds, demoteCooldownSec, yieldOnManualDrag, autoLiftConflict, lastSortedAt, lastOrder, heldCount }`.
 
 `now` and `resume` never yield to a drag: their result becomes the new baseline. If the plugin was paused for a manual drag, `now` sorts once and leaves it paused with reason `user`.
 

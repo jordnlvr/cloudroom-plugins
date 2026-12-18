@@ -9,7 +9,7 @@ Project Autosort keeps visible sidebar projects ordered by thread activity (runn
 
 ## Commands
 
-- `room-cli project-autosort status [--json]`: active, enabled or paused, the pause reason (`user` or `manual-reorder`), mode, pinned projects (`pinnedProjectIds`) and setting-locked projects (`lockedTop`), demote cooldown, how many projects are cooling down (`heldCount`), and the last sort time and order.
+- `room-cli project-autosort status [--json]`: active, enabled or paused, the pause reason (`user` or `manual-reorder`), mode, pinned projects (`pinnedProjectIds`) and setting-locked projects (`lockedTop`), demote cooldown, how many projects are cooling down (`heldCount`), whether Cloudroom's built-in `sidebar.autoLiftActiveProjects` conflicts (`autoLiftConflict`), and the last sort time and order.
 - `room-cli project-autosort now [--json]`: sort immediately and print the ranked projects with running-thread counts. Works while paused and does not resume.
 - `room-cli project-autosort pause [--json]`: stop automatic sorting; settings are kept.
 - `room-cli project-autosort resume [--json]`: clear the pause (including a manual-drag pause) and sort once.
@@ -30,6 +30,7 @@ Change with `room-cli plugin config project-autosort set <key> <value>`:
 
 - Run `status` first when the user asks why the sidebar moved or stopped moving; report mode, pins, pause reason and cooldown.
 - `pausedReason: manual-reorder` means the user dragged projects. Tell them, and only `resume` if they want auto-sorting back: resume replaces their order.
+- If `autoLiftConflict` is true, Cloudroom's built-in **Settings → Appearance → Auto-lift active projects** (`sidebar.autoLiftActiveProjects`) is also enabled and competing for `sidebar.sectionOrder`. Recommend disabling it (`room-cli settings ui set sidebar.autoLiftActiveProjects false`).
 - Use `pause` (not `enabled=false`) for a temporary stop, so the user's setting is kept.
 - Use `pin`/`unpin` for one project; use `lockedTopProjects` only when the user wants names in settings.
 - Use `--json` when you need to parse the output.

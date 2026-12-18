@@ -5,9 +5,11 @@ import {
   SORT_MODES,
   computeProjectOrder,
   detectManualReorder,
+  isAutoLiftCandidate,
   mergePinnedList,
   ordersEqual,
   parseLockedList,
+  singleLiftToTopId,
   updateActiveHoldMap,
   type ProjectSummary,
   type SortMode,
@@ -15,6 +17,7 @@ import {
 } from "./lib/sort.ts";
 
 const SECTION_ORDER_KEY = "sidebar.sectionOrder";
+const AUTO_LIFT_KEY = "sidebar.autoLiftActiveProjects";
 const PAUSED_KEY = "paused";
 const PAUSED_REASON_KEY = "pausedReason";
 const PINNED_KEY = "pinnedProjectIds";
@@ -56,6 +59,7 @@ export const rpcContract = defineRpcContract({
       pinnedProjectIds: z.array(z.string()),
       demoteCooldownSec: z.number(),
       yieldOnManualDrag: z.boolean(),
+      autoLiftConflict: z.boolean(),
       lastSortedAt: z.number().nullable(),
       lastOrder: z.array(z.string()),
       heldCount: z.number(),
@@ -167,9 +171,13 @@ export default async function plugin(room: RoomPluginApi) {
   let pausedReason: PausedReason | null = paused ? (asReason(await kv.get(PAUSED_REASON_KEY)) ?? "user") : null;
   let pinnedProjectIds = asIdList(await kv.get(PINNED_KEY), MAX_PINS);
   let lastWrittenProjectIds = asIdList(await kv.get(LAST_WRITTEN_KEY), MAX_TRACKED_PROJECTS);
+  const initialLastRun = await kv.get<LastRun>(LAST_RUN_KEY);
+  let lastSortedAt = typeof initialLastRun?.sortedAt === "number" ? initialLastRun.sortedAt : 0;
   /** projectId → epoch ms until which a recently running project keeps its running-tier slot (memory only). */
   let activeHoldUntil: Record<string, number> = {};
   let runningIds = new Set<string>();
+  let autoLiftConflict = false;
+  let autoLiftConflictLogged = false;
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
@@ -217,10 +225,14 @@ export default async function plugin(room: RoomPluginApi) {
       archivedAt: optNullNum(t.archivedAt),
       visibility: typeof t.visibility === "string" ? t.visibility : null,
     }));
-    const entry = prefs.preferences?.[SECTION_ORDER_KEY];
+    const prefMap = prefs.preferences as Record<string, { value?: unknown; revision?: unknown } | undefined> | undefined;
+    const entry = prefMap?.[SECTION_ORDER_KEY];
     const currentOrder = Array.isArray(entry?.value) ? entry.value.filter((v): v is string => typeof v === "string") : [];
     const revision = typeof entry?.revision === "number" ? entry.revision : 0;
-    return { projects, threads, currentOrder, revision };
+    const autoLiftEnabled = prefMap?.[AUTO_LIFT_KEY]?.value === true;
+    autoLiftConflict = autoLiftEnabled;
+    if (!autoLiftEnabled) autoLiftConflictLogged = false;
+    return { projects, threads, currentOrder, revision, autoLiftEnabled };
   };
 
   const clearTimer = () => {
@@ -255,8 +267,18 @@ export default async function plugin(room: RoomPluginApi) {
         lastWrittenProjectIds.length >= 2 &&
         detectManualReorder(lastWrittenProjectIds, state.currentOrder)
       ) {
-        if (!disposed) await yieldToManualDrag();
-        return { changed: false, order: state.currentOrder, projects: [], yieldedToManualDrag: true };
+        const liftedId = state.autoLiftEnabled ? singleLiftToTopId(lastWrittenProjectIds, state.currentOrder) : null;
+        if (liftedId !== null && isAutoLiftCandidate(liftedId, state.threads, lastSortedAt)) {
+          if (!autoLiftConflictLogged) {
+            autoLiftConflictLogged = true;
+            room.log.warn(
+              'ignoring single-project lift caused by Cloudroom "Auto-lift active projects" (Settings -> Appearance); disable it to avoid competing writes',
+            );
+          }
+        } else {
+          if (!disposed) await yieldToManualDrag();
+          return { changed: false, order: state.currentOrder, projects: [], yieldedToManualDrag: true };
+        }
       }
 
       const now = Date.now();
@@ -313,7 +335,8 @@ export default async function plugin(room: RoomPluginApi) {
       }
       lastWrittenProjectIds = result.orderedProjectIds.slice(0, MAX_TRACKED_PROJECTS);
       await kv.set(LAST_WRITTEN_KEY, lastWrittenProjectIds);
-      const lastRun: LastRun = { sortedAt: Date.now(), order };
+      lastSortedAt = Date.now();
+      const lastRun: LastRun = { sortedAt: lastSortedAt, order };
       await kv.set(LAST_RUN_KEY, lastRun);
       if (changed) room.log.info(`sidebar reordered: ${result.orderedProjectIds.length} projects`);
       publishChanged();
@@ -357,7 +380,14 @@ export default async function plugin(room: RoomPluginApi) {
   };
 
   const status = async () => {
-    const last = await kv.get<LastRun>(LAST_RUN_KEY);
+    const [last, prefs] = await Promise.all([
+      kv.get<LastRun>(LAST_RUN_KEY),
+      room.sdk.system.uiPreferences.list().catch(() => null),
+    ]);
+    if (prefs) {
+      const prefMap = prefs.preferences as Record<string, { value?: unknown } | undefined> | undefined;
+      autoLiftConflict = prefMap?.[AUTO_LIFT_KEY]?.value === true;
+    }
     return {
       active: isActive(),
       enabled,
@@ -368,6 +398,7 @@ export default async function plugin(room: RoomPluginApi) {
       pinnedProjectIds: [...pinnedProjectIds],
       demoteCooldownSec: cooldownSec,
       yieldOnManualDrag,
+      autoLiftConflict,
       lastSortedAt: typeof last?.sortedAt === "number" ? last.sortedAt : null,
       lastOrder: Array.isArray(last?.order) ? last.order : [],
       heldCount: heldCount(),
@@ -487,16 +518,17 @@ export default async function plugin(room: RoomPluginApi) {
       if (sub === "status") {
         const s = await status();
         const state = s.active ? "active" : s.paused ? (s.pausedReason === "manual-reorder" ? "paused (manual drag)" : "paused") : "disabled";
-        return ok(
-          s,
-          [
-            `Project Autosort: ${state} (mode ${s.mode})`,
-            `Pinned to top: ${s.pinnedProjectIds.length ? s.pinnedProjectIds.join(", ") : "none"}`,
-            `Locked by setting: ${s.lockedTop.length ? s.lockedTop.join(", ") : "none"}`,
-            `Demote cooldown: ${s.demoteCooldownSec}s (${s.heldCount} cooling down)`,
-            `Last sorted: ${s.lastSortedAt ? iso(s.lastSortedAt) : "never"}`,
-          ].join("\n"),
-        );
+        const lines = [
+          `Project Autosort: ${state} (mode ${s.mode})`,
+          `Pinned to top: ${s.pinnedProjectIds.length ? s.pinnedProjectIds.join(", ") : "none"}`,
+          `Locked by setting: ${s.lockedTop.length ? s.lockedTop.join(", ") : "none"}`,
+          `Demote cooldown: ${s.demoteCooldownSec}s (${s.heldCount} cooling down)`,
+          `Last sorted: ${s.lastSortedAt ? iso(s.lastSortedAt) : "never"}`,
+        ];
+        if (s.autoLiftConflict) {
+          lines.push('Conflict: Cloudroom "Auto-lift active projects" (Settings -> Appearance) is enabled; turn it off to avoid competing writes.');
+        }
+        return ok(s, lines.join("\n"));
       }
       if (sub === "now") {
         const r = await runNow();
